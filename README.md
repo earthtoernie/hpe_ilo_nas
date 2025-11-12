@@ -11,10 +11,33 @@ This repository contains scripts for:
 - Configuration backups
 - Automated startup and shutdown procedures
 
+## Quick Start
+
+Use the main `nas-manager.sh` script as a convenient entry point:
+
+```bash
+# Show help
+./nas-manager.sh help
+
+# Control server power via iLO
+export ILO_PASS="your_password"
+./nas-manager.sh ilo power status
+
+# Monitor disk usage
+./nas-manager.sh monitor disk
+
+# Check system health
+./nas-manager.sh monitor health
+
+# Control Samba service (requires root)
+sudo ./nas-manager.sh samba restart
+```
+
 ## Directory Structure
 
 ```
 .
+├── nas-manager.sh        # Main entry point script
 ├── scripts/
 │   ├── ilo/              # HPE iLO control scripts
 │   ├── samba/            # Samba service management
@@ -44,6 +67,7 @@ sudo apt-get install -y jq           # For JSON parsing in health checks
 ```bash
 git clone https://github.com/earthtoernie/hpe_ilo_nas.git
 cd hpe_ilo_nas
+chmod +x nas-manager.sh
 ```
 
 2. Configure iLO credentials:
@@ -69,6 +93,59 @@ sudo chmod -R 0770 /srv/samba/private
 ```
 
 ## Script Documentation
+
+### Main Manager Script
+
+#### `nas-manager.sh`
+Unified entry point for all NAS management operations. This script provides a convenient interface to all other scripts.
+
+**Usage:**
+```bash
+./nas-manager.sh [command] [options]
+```
+
+**Commands:**
+
+iLO Operations:
+```bash
+./nas-manager.sh ilo power [on|off|reset|status]
+./nas-manager.sh ilo health
+```
+
+Samba Management:
+```bash
+sudo ./nas-manager.sh samba [start|stop|restart|status|reload]
+sudo ./nas-manager.sh samba adduser <username>
+```
+
+Monitoring:
+```bash
+./nas-manager.sh monitor disk [threshold]
+./nas-manager.sh monitor health
+```
+
+Maintenance:
+```bash
+sudo ./nas-manager.sh backup [directory]
+sudo ./nas-manager.sh startup
+sudo ./nas-manager.sh shutdown
+```
+
+**Examples:**
+```bash
+# Check server power status
+export ILO_PASS="your_password"
+./nas-manager.sh ilo power status
+
+# Add a new Samba user
+sudo ./nas-manager.sh samba adduser john
+
+# Monitor disk usage with 90% threshold
+./nas-manager.sh monitor disk 90
+
+# Backup configuration
+sudo ./nas-manager.sh backup /mnt/external/backups
+```
 
 ### iLO Control Scripts
 
