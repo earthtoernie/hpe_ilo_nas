@@ -1,0 +1,14 @@
+# HPE iLO Configuration
+# Copy this file to ilo.conf and update with your settings
+# DO NOT commit ilo.conf with real credentials to version control
+
+# iLO IP address or hostname
+ILO_HOST="192.168.1.100"
+
+# iLO username (default Administrator)
+ILO_USER="Administrator"
+
+# iLO password
+# Set this via environment variable: export ILO_PASS="your_password"
+# Or uncomment and set here (not recommended for production)
+# ILO_PASS="your_secure_password_here"

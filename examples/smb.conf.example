@@ -1,0 +1,72 @@
+# Sample Samba Configuration for NAS Server
+# Place this in /etc/samba/smb.conf
+
+[global]
+   workgroup = WORKGROUP
+   server string = HPE NAS Server
+   netbios name = HPENAS
+   
+   # Security
+   security = user
+   map to guest = bad user
+   
+   # Performance tuning
+   socket options = TCP_NODELAY IPTOS_LOWDELAY SO_RCVBUF=524288 SO_SNDBUF=524288
+   read raw = yes
+   write raw = yes
+   max xmit = 65535
+   dead time = 15
+   getwd cache = yes
+   
+   # Logging
+   log file = /var/log/samba/log.%m
+   max log size = 1000
+   logging = file
+   
+   # Disable printers
+   load printers = no
+   printing = bsd
+   printcap name = /dev/null
+   disable spoolss = yes
+
+# Public share - read-only for guests
+[public]
+   comment = Public Files
+   path = /srv/samba/public
+   browseable = yes
+   read only = yes
+   guest ok = yes
+   create mask = 0644
+   directory mask = 0755
+
+# Private share - authenticated users only
+[private]
+   comment = Private Files
+   path = /srv/samba/private
+   browseable = yes
+   read only = no
+   guest ok = no
+   valid users = @sambausers
+   create mask = 0660
+   directory mask = 0770
+   force group = sambausers
+
+# User home directories
+[homes]
+   comment = Home Directories
+   browseable = no
+   read only = no
+   create mask = 0700
+   directory mask = 0700
+   valid users = %S
+
+# Backup share - for system backups
+[backup]
+   comment = Backup Storage
+   path = /backup
+   browseable = yes
+   read only = no
+   valid users = @admins
+   create mask = 0644
+   directory mask = 0755
+   force group = admins

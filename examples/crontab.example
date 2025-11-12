@@ -1,0 +1,23 @@
+# Example Crontab for NAS Server
+# Edit with: crontab -e
+
+# Run system health check every hour
+0 * * * * /path/to/scripts/monitoring/system_health.sh >> /var/log/nas_health.log 2>&1
+
+# Run disk usage check every 6 hours
+0 */6 * * * /path/to/scripts/monitoring/disk_usage.sh 85 >> /var/log/nas_diskusage.log 2>&1
+
+# Backup configuration daily at 2 AM
+0 2 * * * /path/to/scripts/backup/backup_config.sh /backup/config
+
+# Check iLO health daily at 3 AM
+0 3 * * * /path/to/scripts/ilo/ilo_health_check.sh >> /var/log/ilo_health.log 2>&1
+
+# Restart Samba weekly (Sunday at 3 AM)
+0 3 * * 0 /path/to/scripts/samba/samba_control.sh restart
+
+# Clean up old log files monthly
+0 4 1 * * find /var/log -name "*.log" -mtime +30 -delete
+
+# Send weekly status report (requires mail configuration)
+# 0 8 * * 1 /path/to/scripts/monitoring/system_health.sh | mail -s "NAS Weekly Report" admin@example.com
