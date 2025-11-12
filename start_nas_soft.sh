@@ -40,12 +40,10 @@ if [ $USE_KEY -eq 1 ]; then
         exit 7
     fi
 else
-    read -s -p "Enter SSH password: " SSH_PASS
-    echo ""
+    : # SSH password will be securely prompted inside expect (never stored in bash)
 fi
 
-read -s -p "Enter dmcrypt password: " DMCRYPT_PASS
-echo ""
+: # dmcrypt password will be securely prompted inside expect (never stored in bash)
 
 ts() { date +"[%Y-%m-%d %H:%M:%S]"; }
 START_TIME=$(date +%s)
@@ -53,40 +51,71 @@ START_TIME=$(date +%s)
 echo "$(ts) [INFO] Connecting to iLO host: $ILO_HOST"
 echo "$(ts) [INFO] Attempting to power on server and attach to VSP..."
 
-expect <<EOF
-    if { $VERBOSE == 1 } {
-        log_user 1
-    } else {
-        log_user 0
+# Export only non-secret variables for expect
+export VERBOSE LOGFILE USE_KEY ILO_HOST
+
+expect <<'EOF'
+    # Map environment
+    set VERBOSE $env(VERBOSE)
+    set LOGFILE $env(LOGFILE)
+    set USE_KEY $env(USE_KEY)
+    set ILO_HOST $env(ILO_HOST)
+
+    proc ts {} { return [clock format [clock seconds] -format {[%Y-%m-%d %H:%M:%S]}] }
+    proc log {level msg} { puts "[ts] \[$level] $msg" }
+
+    # Secure no-echo prompt using /dev/tty and simple echo toggle
+    proc prompt_noecho {prompt} {
+        if {[catch {set tty [open "/dev/tty" "r+"]} err]} {
+            return -code error "no tty available: $err"
+        }
+        # ensure sane channel settings
+        fconfigure $tty -buffering line -translation auto -blocking 1
+        puts -nonewline $tty $prompt
+        flush $tty
+        # disable echo on that tty; ignore errors but try to read anyway
+        catch {exec stty -echo <@ $tty}
+        set n [gets $tty val]
+        # re-enable echo regardless
+        catch {exec stty echo <@ $tty}
+        puts $tty ""
+        close $tty
+        if {$n < 0} {
+            return -code error "no input received"
+        }
+        return $val
     }
 
-    if { "$LOGFILE" ne "" } {
-        log_file "$LOGFILE"
-        puts "[ts] 
-
-\[INFO] Logging enabled: $LOGFILE"
-    }
-
-    proc ts {} {
-        return [clock format [clock seconds] -format {[%Y-%m-%d %H:%M:%S]}]
-    }
-
+    if { $VERBOSE == 1 } { log_user 1 } else { log_user 0 }
     set timeout -1
 
-    spawn ssh -o StrictHostKeyChecking=no Administrator@${ILO_HOST}
+    # Collect passwords only inside expect (not in shell env)
+    if { $USE_KEY == 0 } {
+        if {[catch {set ssh_pass [prompt_noecho "Enter SSH password: "]} perr]} {
+            log ERROR "Failed to read SSH password: $perr"
+            exit 6
+        }
+    } else {
+        set ssh_pass ""
+    }
+    if {[catch {set dmcrypt_pass [prompt_noecho "Enter dmcrypt password: "]} perr]} {
+        log ERROR "Failed to read dmcrypt password: $perr"
+        set ssh_pass ""
+        exit 6
+    }
+
+    spawn ssh -o StrictHostKeyChecking=no Administrator@$ILO_HOST
 
     if { $USE_KEY == 0 } {
         expect {
             "password:" {
-                puts "[ts] 
-
-\[INFO] SSH password prompt detected, sending password..."
-                send "${SSH_PASS}\r"
+                log INFO "SSH password prompt detected, sending password..."
+                send "$ssh_pass\r"
             }
             timeout {
-                puts "[ts] 
-
-\[ERROR] Timed out waiting for SSH password prompt."
+                log ERROR "Timed out waiting for SSH password prompt."
+                set ssh_pass ""
+                set dmcrypt_pass ""
                 exit 3
             }
         }
@@ -94,47 +123,43 @@ expect <<EOF
 
     expect {
         "/>hpiLO->" {
-            puts "[ts] 
-
-\[INFO] iLO prompt detected, sending power on..."
+            log INFO "iLO prompt detected, sending power on..."
             send "power on\r"
             expect "/>hpiLO->"
-            puts "[ts] 
-
-\[INFO] Sending vsp to attach to console..."
+            log INFO "Sending vsp to attach to console..."
             send "vsp\r"
         }
         timeout {
-            puts "[ts] 
-
-\[ERROR] Timed out waiting for iLO prompt."
+            log ERROR "Timed out waiting for iLO prompt."
+            set ssh_pass ""
+            set dmcrypt_pass ""
             exit 4
         }
     }
 
     expect {
         "unlock disk dm_crypt-0:" {
-            puts "[ts] 
-
-\[INFO] Unlock prompt detected, sending dmcrypt password..."
-            send "${DMCRYPT_PASS}\r"
+            log INFO "Unlock prompt detected, sending dmcrypt password..."
+            send "$dmcrypt_pass\r"
             exp_continue
         }
         "login:" {
-            puts "[ts] 
-
-\[INFO] Login prompt detected, sending termination sequence..."
+            if { "$LOGFILE" ne "" } {
+                log_file -a "$LOGFILE"
+                log INFO "Logging enabled: $LOGFILE"
+            }
+            log INFO "Login prompt detected, sending termination sequence..."
             send "\033"
             send ")\r"
-            puts "[ts] 
-
-\[INFO] Termination sequence sent, exiting script..."
+            log INFO "Termination sequence sent, exiting script..."
+            set ssh_pass ""
+            set dmcrypt_pass ""
             exit 0
         }
         timeout {
-            puts "[ts] 
-
-\[ERROR] Timed out waiting for unlock or login prompt."
+            log ERROR "Timed out waiting for unlock or login prompt."
+            set ssh_pass ""
+            set dmcrypt_pass ""
             exit 5
         }
     }
