@@ -294,9 +294,7 @@ public class UbuntuConventionScriptBackend implements NasScriptBackend {
             envAssign.append(entry.getKey()).append('=').append(shQuote(entry.getValue())).append(' ');
         }
         String innerCmd = envAssign + "bash " + shQuote(script.remotePath());
-        String fullCmd = script.needsSudo()
-                ? "sudo -S -p '' " + innerCmd
-                : innerCmd;
+        String fullCmd = (script.needsSudo() ? "sudo -S -p '' " + innerCmd : innerCmd) + " 2>&1";
 
         long startedAt = System.currentTimeMillis();
         Session session = openConnectedSession(sshConfig);
@@ -308,7 +306,6 @@ public class UbuntuConventionScriptBackend implements NasScriptBackend {
             channel.setCommand(fullCmd);
 
             InputStream stdout = channel.getInputStream();
-            InputStream stderr = channel.getErrStream();
             OutputStream stdin = channel.getOutputStream();
             channel.connect(sshConfig.connectTimeoutMs());
 
@@ -327,7 +324,6 @@ public class UbuntuConventionScriptBackend implements NasScriptBackend {
             stdin.close();
 
             AnsiStreamSanitizer outSanitizer = new AnsiStreamSanitizer();
-            AnsiStreamSanitizer errSanitizer = new AnsiStreamSanitizer();
             StringBuilder fullLog = new StringBuilder();
             byte[] buf = new byte[4096];
 
@@ -353,23 +349,12 @@ public class UbuntuConventionScriptBackend implements NasScriptBackend {
                     readAny = true;
                     appendRedacted(outSanitizer.acceptBytes(buf, 0, n), secrets, fullLog, onLiveOutput);
                 }
-                while (stderr.available() > 0) {
-                    int n = stderr.read(buf);
-                    if (n <= 0) break;
-                    readAny = true;
-                    appendRedacted(errSanitizer.acceptBytes(buf, 0, n), secrets, fullLog, onLiveOutput);
-                }
 
                 if (channel.isClosed()) {
                     while (stdout.available() > 0) {
                         int n = stdout.read(buf);
                         if (n <= 0) break;
                         appendRedacted(outSanitizer.acceptBytes(buf, 0, n), secrets, fullLog, onLiveOutput);
-                    }
-                    while (stderr.available() > 0) {
-                        int n = stderr.read(buf);
-                        if (n <= 0) break;
-                        appendRedacted(errSanitizer.acceptBytes(buf, 0, n), secrets, fullLog, onLiveOutput);
                     }
                     break;
                 }
@@ -509,6 +494,10 @@ public class UbuntuConventionScriptBackend implements NasScriptBackend {
                     Thread.currentThread().interrupt();
                     throw new IOException("Interrupted waiting for remote command.", ie);
                 }
+            }
+            if (!ch.isClosed()) {
+                ch.disconnect();
+                throw new IOException("Remote SSH command timed out after " + (timeoutMs / 1000) + "s.");
             }
             return new ExecCapture(
                     ch.getExitStatus(),

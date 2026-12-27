@@ -222,7 +222,9 @@ nas_lock_slot() {
         if ! umount "$mount_dir" 2>/dev/null; then
             if command -v smbcontrol >/dev/null 2>&1; then
                 echo "Closing idle Samba share handles before retrying unmount..."
-                smbcontrol smbd close-share '*' >/dev/null 2>&1 || true
+                for sh in stuff ubuntu_stuff windows_backup more_stuff; do
+                    smbcontrol smbd close-share "$sh" >/dev/null 2>&1 || true
+                done
                 sleep 1
             fi
             if ! umount "$mount_dir"; then
@@ -270,7 +272,13 @@ nas_rsync_subdir() {
 
     mkdir -p "$dst"
     echo "Syncing ${src} -> ${dst} ..."
-    if rsync -av --delete --info=progress2 "$src" "$dst"; then
+    local rsync_opts=(-av --delete --human-readable)
+    if [ "${NAS_RUNNER_PROTOCOL:-0}" = "1" ]; then
+        rsync_opts+=(--stats)
+    else
+        rsync_opts+=(--info=progress2)
+    fi
+    if rsync "${rsync_opts[@]}" "$src" "$dst"; then
         sync
         nas_finish 14 "SYNCED" "Synced '${subdir}' (${src} -> ${dst})"
     else

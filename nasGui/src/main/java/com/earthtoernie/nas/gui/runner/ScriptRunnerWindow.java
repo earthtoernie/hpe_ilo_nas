@@ -7,6 +7,7 @@ import com.earthtoernie.ilo.ssh.SshConnectionConfig;
 import com.earthtoernie.nas.gui.view.ToastManager;
 import com.earthtoernie.nas.runner.config.RunnerProfileConfig;
 import com.earthtoernie.nas.runner.config.RunnerProfileStore;
+import com.earthtoernie.nas.runner.desktop.LocalDesktopScriptRunner;
 import com.earthtoernie.nas.runner.model.DriveLockStatus;
 import com.earthtoernie.nas.runner.model.RemoteScriptDescriptor;
 import com.earthtoernie.nas.runner.model.RunnerSecrets;
@@ -26,12 +27,13 @@ import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.CheckBox;
-import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
 import javafx.scene.control.ProgressIndicator;
 import javafx.scene.control.SplitPane;
+import javafx.scene.control.Tab;
+import javafx.scene.control.TabPane;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
 import javafx.scene.control.TitledPane;
@@ -45,23 +47,28 @@ import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.stage.Modality;
 import javafx.stage.Stage;
-import javafx.util.StringConverter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.net.URL;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.Consumer;
+import java.util.function.BiConsumer;
 
 /**
- * Dedicated, system-specific NAS Custom Script Runner window kept decoupled from core iLO/VSP
- * controllers and powered by {@link NasScriptBackend}.
+ * Uncluttered, unified Script Runner window for both:
+ * <ul>
+ *   <li><b>Remote NAS Server Scripts</b> (LUKS drive unlock/lock &amp; {@code rsync} mirrors over SSH)</li>
+ *   <li><b>Local Desktop PC Scripts</b> (rootless Ubuntu {@code gio mount} SMB 3.1.1 mounts at {@code ~/nas/*})</li>
+ * </ul>
  */
 public class ScriptRunnerWindow {
     private static final Logger log = LoggerFactory.getLogger(ScriptRunnerWindow.class);
@@ -70,13 +77,11 @@ public class ScriptRunnerWindow {
     private final NasManagerService nasManagerService;
     private final RunnerProfileStore profileStore = new RunnerProfileStore();
     private final NasScriptBackendRegistry backendRegistry = new NasScriptBackendRegistry();
-    private final ExecutorService executor = Executors.newSingleThreadExecutor(r -> {
-        Thread t = new Thread(r, "nas-script-runner-worker");
-        t.setDaemon(true);
-        return t;
-    });
+    private final LocalDesktopScriptRunner localDesktopRunner = new LocalDesktopScriptRunner();
+    private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
-    private final ObservableList<RemoteScriptDescriptor> discoveredScripts = FXCollections.observableArrayList();
+    private final ObservableList<RemoteScriptDescriptor> remoteScripts = FXCollections.observableArrayList();
+    private final ObservableList<RemoteScriptDescriptor> localDesktopScripts = FXCollections.observableArrayList();
     private final ScriptConventionsHelpWindow conventionsHelpWindow = new ScriptConventionsHelpWindow();
     private final AtomicBoolean running = new AtomicBoolean(false);
     private final AtomicBoolean cancelRequested = new AtomicBoolean(false);
@@ -87,7 +92,7 @@ public class ScriptRunnerWindow {
     private NasCredentials currentCredentials = NasCredentials.empty();
     private String fallbackHostName = "nas.localdomain";
     private RunnerProfileConfig currentProfile;
-    private Consumer<List<RemoteScriptDescriptor>> onScriptsUpdatedCallback;
+    private BiConsumer<List<RemoteScriptDescriptor>, List<RemoteScriptDescriptor>> onScriptsUpdatedCallback;
 
     // UI controls
     private Label targetHostLabel;
@@ -95,7 +100,15 @@ public class ScriptRunnerWindow {
     private Label dataDriveDetailLabel;
     private Label backupDriveBadge;
     private Label backupDriveDetailLabel;
-    private ListView<RemoteScriptDescriptor> scriptListView;
+    private Label desktopMountBadge;
+    private Label desktopMountDetailLabel;
+
+    private TabPane scriptListsTabPane;
+    private Tab remoteTab;
+    private Tab localTab;
+    private ListView<RemoteScriptDescriptor> remoteListView;
+    private ListView<RemoteScriptDescriptor> localListView;
+
     private TextArea outputArea;
     private Label executionBadgeLabel;
     private Label executionSummaryLabel;
@@ -121,19 +134,27 @@ public class ScriptRunnerWindow {
         this.currentProfile = profileStore.load();
     }
 
-    public void setOnScriptsUpdatedCallback(Consumer<List<RemoteScriptDescriptor>> callback) {
+    public void setOnScriptsUpdatedCallback(
+            BiConsumer<List<RemoteScriptDescriptor>, List<RemoteScriptDescriptor>> callback
+    ) {
         this.onScriptsUpdatedCallback = callback;
     }
 
-    public ObservableList<RemoteScriptDescriptor> getDiscoveredScripts() {
-        return discoveredScripts;
+    public List<RemoteScriptDescriptor> getAllKnownScripts() {
+        List<RemoteScriptDescriptor> all = new ArrayList<>(remoteScripts);
+        all.addAll(localDesktopScripts);
+        return all;
+    }
+
+    public List<RemoteScriptDescriptor> getLocalDesktopScripts() {
+        return List.copyOf(localDesktopScripts);
     }
 
     public void showConventionsHelp(Stage activeOwner, int tabIndex, RemoteScriptDescriptor scriptToDescribe) {
         this.ownerStage = activeOwner;
         currentProfile = readProfileFromFields();
         Stage parent = (stage != null && stage.isShowing()) ? stage : activeOwner;
-        conventionsHelpWindow.show(parent, tabIndex, List.copyOf(discoveredScripts), scriptToDescribe, currentProfile);
+        conventionsHelpWindow.show(parent, tabIndex, getAllKnownScripts(), scriptToDescribe, currentProfile);
     }
 
     public void updateConnectionState(NasConfig config, NasCredentials credentials, String fallbackHost) {
@@ -145,7 +166,7 @@ public class ScriptRunnerWindow {
         }
     }
 
-    public void show(Stage owner, NasConfig config, NasCredentials credentials, String fallbackHost) {
+    public void show(Stage owner, int initialScriptTabIndex, NasConfig config, NasCredentials credentials, String fallbackHost) {
         this.ownerStage = owner;
         updateConnectionState(config, credentials, fallbackHost);
 
@@ -153,19 +174,18 @@ public class ScriptRunnerWindow {
             buildStage(owner);
         }
         refreshHeaderTargetLabel();
+        if (initialScriptTabIndex >= 0 && initialScriptTabIndex < scriptListsTabPane.getTabs().size()) {
+            scriptListsTabPane.getSelectionModel().select(initialScriptTabIndex);
+        }
         if (!stage.isShowing()) {
             stage.show();
         }
         stage.toFront();
         stage.requestFocus();
 
-        refreshScriptsAndDrivesAsync(false);
+        refreshAllAsync(true);
     }
 
-    /**
-     * Allows running a discovered script directly from the main window's {@code Scripts} menu bar
-     * (emitting Toast feedback on the main window as well).
-     */
     public void triggerScriptExecution(
             Stage activeOwner,
             NasConfig config,
@@ -178,6 +198,47 @@ public class ScriptRunnerWindow {
         executeScriptWithConfirmation(script);
     }
 
+    public void runLocalScriptByPrefix(
+            Stage activeOwner,
+            NasConfig config,
+            NasCredentials credentials,
+            String fallbackHost,
+            String fileNamePrefix
+    ) {
+        this.ownerStage = activeOwner;
+        updateConnectionState(config, credentials, fallbackHost);
+        executor.submit(() -> {
+            try {
+                List<RemoteScriptDescriptor> locals = localDesktopRunner.discoverLocalScripts();
+                Optional<RemoteScriptDescriptor> match = locals.stream()
+                        .filter(s -> s.fileName().startsWith(fileNamePrefix))
+                        .findFirst();
+                Platform.runLater(() -> {
+                    localDesktopScripts.setAll(locals);
+                    notifyMenuCallback();
+                    match.ifPresent(this::executeScriptWithConfirmation);
+                });
+            } catch (Exception e) {
+                Platform.runLater(() -> showToastEverywhere(
+                        ToastManager.Variant.ERROR, "Local Script Error", e.getMessage(), null));
+            }
+        });
+    }
+
+    public void openLocalNasFolderOnDesktop(Stage activeOwner) {
+        this.ownerStage = activeOwner;
+        executor.submit(() -> {
+            try {
+                Path dir = LocalDesktopScriptRunner.defaultLocalNasMountRoot();
+                Files.createDirectories(dir);
+                new ProcessBuilder("xdg-open", dir.toAbsolutePath().toString()).start();
+            } catch (Exception e) {
+                Platform.runLater(() -> showToastEverywhere(
+                        ToastManager.Variant.ERROR, "Could Not Open Folder", e.getMessage(), null));
+            }
+        });
+    }
+
     public void refreshScriptsInBackground(
             Stage activeOwner,
             NasConfig config,
@@ -186,155 +247,131 @@ public class ScriptRunnerWindow {
     ) {
         this.ownerStage = activeOwner;
         updateConnectionState(config, credentials, fallbackHost);
-        refreshScriptsAndDrivesAsync(true);
+        refreshAllAsync(true);
     }
 
     private void buildStage(Stage owner) {
         BorderPane root = new BorderPane();
         root.setPadding(new Insets(12));
 
-        // 1. Top Header + Live Dual-Drive Status Strip
+        // 1. Clean Top Header + 3 Live Status Cards (NAS Data, NAS Backup, This Desktop SMB)
         VBox topSection = new VBox(10.0);
         topSection.setPadding(new Insets(0, 0, 10, 0));
 
         HBox titleBar = new HBox(10.0);
         titleBar.setAlignment(Pos.CENTER_LEFT);
 
-        Label titleLabel = new Label("NAS Custom Script Runner");
+        Label titleLabel = new Label("Script Runner");
         titleLabel.setStyle("-fx-font-size: 16px; -fx-font-weight: bold; -fx-text-fill: #f8fafc;");
 
         targetHostLabel = new Label();
         targetHostLabel.getStyleClass().add("pill-active");
 
-        ComboBox<NasScriptBackend> backendCombo = new ComboBox<>(
-                FXCollections.observableArrayList(backendRegistry.allBackends()));
-        backendCombo.setConverter(new StringConverter<>() {
-            @Override public String toString(NasScriptBackend b) { return b == null ? "" : b.displayName(); }
-            @Override public NasScriptBackend fromString(String s) { return null; }
-        });
-        backendCombo.getSelectionModel().select(activeBackend());
-        backendCombo.setOnAction(e -> {
-            NasScriptBackend sel = backendCombo.getValue();
-            if (sel != null) {
-                currentProfile = new RunnerProfileConfig(
-                        sel.backendId(),
-                        currentProfile.remoteScriptDir(),
-                        currentProfile.dataDriveDevice(),
-                        currentProfile.dataDriveMapper(),
-                        currentProfile.dataDriveMount(),
-                        currentProfile.backupDriveDevice(),
-                        currentProfile.backupDriveMapper(),
-                        currentProfile.backupDriveMount(),
-                        currentProfile.sambaUser()
-                );
-                saveProfileQuietly();
-                refreshScriptsAndDrivesAsync(false);
-            }
-        });
-
         Region topSpacer = new Region();
         HBox.setHgrow(topSpacer, Priority.ALWAYS);
 
-        confirmPromptsCheckBox = new CheckBox("Confirm Sync/Unmount");
+        confirmPromptsCheckBox = new CheckBox("Confirm Sync/Lock");
         confirmPromptsCheckBox.setSelected(true);
 
         refreshButton = new Button("↻ Refresh");
         refreshButton.getStyleClass().add("secondary-action-button");
-        refreshButton.setOnAction(e -> refreshScriptsAndDrivesAsync(false));
+        refreshButton.setOnAction(e -> refreshAllAsync(false));
 
-        deployButton = new Button("Deploy Scripts to Host");
+        deployButton = new Button("Deploy NAS Scripts");
         deployButton.getStyleClass().add("secondary-action-button");
         deployButton.setOnAction(e -> deployBundledScriptsAsync());
 
-        Button conventionsBtn = new Button("? Conventions");
+        Button conventionsBtn = new Button("? Conventions & Describe");
         conventionsBtn.getStyleClass().add("secondary-action-button");
-        conventionsBtn.setOnAction(e -> showConventionsHelp(ownerStage, 0, null));
+        conventionsBtn.setOnAction(e -> showConventionsHelp(ownerStage, 0, selectedScript()));
 
         cancelButton = new Button("Cancel");
         cancelButton.getStyleClass().add("danger-action-button");
-        cancelButton.setDisable(true);
+        cancelButton.setVisible(false);
+        cancelButton.setManaged(false);
         cancelButton.setOnAction(e -> cancelRequested.set(true));
 
         titleBar.getChildren().addAll(
-                titleLabel, targetHostLabel, backendCombo, topSpacer,
+                titleLabel, targetHostLabel, topSpacer,
                 confirmPromptsCheckBox, refreshButton, deployButton, conventionsBtn, cancelButton
         );
 
-        // Dual Drive Live Status Cards
-        HBox driveCardsRow = new HBox(10.0);
+        // 3 Live Status Cards
+        HBox statusCardsRow = new HBox(10.0);
+
         dataDriveBadge = new Label("CHECKING");
         dataDriveBadge.getStyleClass().add("pill-neutral");
-        dataDriveDetailLabel = new Label("nasdrive → /mnt/nasdrive");
+        dataDriveDetailLabel = new Label("/dev/mapper/nasdrive → /mnt/nasdrive");
         dataDriveDetailLabel.getStyleClass().add("hint-label");
-        VBox dataCard = createDriveStatusCard("PRIMARY NAS DRIVE (NAS_DATA_DRIVE)", dataDriveBadge, dataDriveDetailLabel);
+        VBox dataCard = createStatusCard("1 · NAS DATA DRIVE (hddsn1)", dataDriveBadge, dataDriveDetailLabel, null);
         HBox.setHgrow(dataCard, Priority.ALWAYS);
 
         backupDriveBadge = new Label("CHECKING");
         backupDriveBadge.getStyleClass().add("pill-neutral");
-        backupDriveDetailLabel = new Label("backupdrive → /mnt/backupdrive");
+        backupDriveDetailLabel = new Label("/dev/mapper/backupdrive → /mnt/backupdrive");
         backupDriveDetailLabel.getStyleClass().add("hint-label");
-        VBox backupCard = createDriveStatusCard("BACKUP NAS DRIVE (NAS_BACKUP_DRIVE)", backupDriveBadge, backupDriveDetailLabel);
+        VBox backupCard = createStatusCard("2 · NAS BACKUP DRIVE (hddsn2)", backupDriveBadge, backupDriveDetailLabel, null);
         HBox.setHgrow(backupCard, Priority.ALWAYS);
 
-        driveCardsRow.getChildren().addAll(dataCard, backupCard);
-        topSection.getChildren().addAll(titleBar, driveCardsRow);
+        desktopMountBadge = new Label("CHECKING");
+        desktopMountBadge.getStyleClass().add("pill-neutral");
+        desktopMountDetailLabel = new Label("~/nas");
+        desktopMountDetailLabel.getStyleClass().add("hint-label");
+        Button openFolderBtn = new Button("Open ~/nas");
+        openFolderBtn.getStyleClass().add("secondary-action-button");
+        openFolderBtn.setStyle("-fx-font-size: 10.5px; -fx-padding: 2 8 2 8;");
+        openFolderBtn.setOnAction(e -> openLocalNasFolderOnDesktop(stage));
+        VBox desktopCard = createStatusCard("3 · THIS DESKTOP PC (SMB 3.1.1)", desktopMountBadge, desktopMountDetailLabel, openFolderBtn);
+        HBox.setHgrow(desktopCard, Priority.ALWAYS);
+
+        statusCardsRow.getChildren().addAll(dataCard, backupCard, desktopCard);
+        topSection.getChildren().addAll(titleBar, statusCardsRow);
         root.setTop(topSection);
 
-        // 2. Center SplitPane: Double-Click Script Menu (Left) + Live Output Console (Right)
+        // 2. Center SplitPane: Tabbed Script Lists (Left) + Live Execution Output (Right)
         SplitPane centerSplit = new SplitPane();
         centerSplit.setOrientation(Orientation.HORIZONTAL);
-        centerSplit.setDividerPositions(0.46);
+        centerSplit.setDividerPositions(0.47);
 
         VBox leftPane = new VBox(8.0);
-        leftPane.setPadding(new Insets(4, 6, 4, 0));
+        leftPane.setPadding(new Insets(2, 6, 2, 0));
+
         HBox listHeader = new HBox(8.0);
         listHeader.setAlignment(Pos.CENTER_LEFT);
-        Label listTitle = new Label("HOST SCRIPTS — DOUBLE-CLICK TO RUN");
+        Label listTitle = new Label("DOUBLE-CLICK ANY SCRIPT TO RUN");
         listTitle.getStyleClass().add("section-header");
         Region listSpacer = new Region();
         HBox.setHgrow(listSpacer, Priority.ALWAYS);
+
         Button describeSelectedBtn = new Button("Describe");
         describeSelectedBtn.getStyleClass().add("secondary-action-button");
-        describeSelectedBtn.setOnAction(e -> {
-            RemoteScriptDescriptor sel = scriptListView.getSelectionModel().getSelectedItem();
-            showConventionsHelp(ownerStage, 1, sel);
-        });
+        describeSelectedBtn.setOnAction(e -> showConventionsHelp(ownerStage, 1, selectedScript()));
+
         runSelectedButton = new Button("▶ Run Selected");
         runSelectedButton.getStyleClass().add("primary-action-button");
         runSelectedButton.setOnAction(e -> {
-            RemoteScriptDescriptor sel = scriptListView.getSelectionModel().getSelectedItem();
+            RemoteScriptDescriptor sel = selectedScript();
             if (sel != null) {
                 executeScriptWithConfirmation(sel);
             }
         });
         listHeader.getChildren().addAll(listTitle, listSpacer, describeSelectedBtn, runSelectedButton);
 
-        scriptListView = new ListView<>(discoveredScripts);
-        scriptListView.getStyleClass().add("script-list-view");
-        scriptListView.setPlaceholder(new Label("No @NAS-SCRIPT-META scripts found in "
-                + currentProfile.remoteScriptDir() + ".\nClick 'Deploy Scripts to Host' above to install universal scripts."));
-        scriptListView.setCellFactory(lv -> new ScriptDescriptorCell());
-        scriptListView.setOnMouseClicked(event -> {
-            if (event.getClickCount() == 2) {
-                RemoteScriptDescriptor sel = scriptListView.getSelectionModel().getSelectedItem();
-                if (sel != null) {
-                    executeScriptWithConfirmation(sel);
-                }
-            }
-        });
-        scriptListView.setOnKeyPressed(event -> {
-            if (event.getCode() == KeyCode.ENTER) {
-                RemoteScriptDescriptor sel = scriptListView.getSelectionModel().getSelectedItem();
-                if (sel != null) {
-                    executeScriptWithConfirmation(sel);
-                }
-            }
-        });
-        VBox.setVgrow(scriptListView, Priority.ALWAYS);
-        leftPane.getChildren().addAll(listHeader, scriptListView);
+        remoteListView = createScriptListView(remoteScripts,
+                "NAS SSH is offline or ~/scripts is empty.\nBoot/unlock the NAS or click 'Deploy NAS Scripts'.");
+        localListView = createScriptListView(localDesktopScripts,
+                "Loading local Ubuntu desktop SMB scripts...");
+
+        remoteTab = new Tab("Remote NAS Server (9)", remoteListView);
+        localTab = new Tab("This Desktop PC — SMB (6)", localListView);
+        scriptListsTabPane = new TabPane(remoteTab, localTab);
+        scriptListsTabPane.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
+        VBox.setVgrow(scriptListsTabPane, Priority.ALWAYS);
+
+        leftPane.getChildren().addAll(listHeader, scriptListsTabPane);
 
         VBox rightPane = new VBox(8.0);
-        rightPane.setPadding(new Insets(4, 0, 4, 6));
+        rightPane.setPadding(new Insets(2, 0, 2, 6));
         HBox consoleHeader = new HBox(8.0);
         consoleHeader.setAlignment(Pos.CENTER_LEFT);
         consoleHeader.getStyleClass().add("terminal-header-bar");
@@ -347,9 +384,8 @@ public class ScriptRunnerWindow {
         executionBadgeLabel = new Label("IDLE");
         executionBadgeLabel.getStyleClass().add("pill-neutral");
 
-        executionSummaryLabel = new Label("Double-click any script on the left to execute as administrator.");
+        executionSummaryLabel = new Label("Double-click a Remote NAS or Local Desktop script on the left.");
         executionSummaryLabel.getStyleClass().add("hint-label");
-        HBox.setHgrow(executionSummaryLabel, Priority.ALWAYS);
 
         Region outSpacer = new Region();
         HBox.setHgrow(outSpacer, Priority.ALWAYS);
@@ -375,24 +411,60 @@ public class ScriptRunnerWindow {
         BorderPane.setMargin(envPane, new Insets(10, 0, 0, 0));
         root.setBottom(envPane);
 
-        Scene scene = ToastManager.createSceneWithToasts(root, 1080, 720);
+        Scene scene = ToastManager.createSceneWithToasts(root, 1100, 720);
         URL cssUrl = ScriptRunnerWindow.class.getResource("/css/nas-manager.css");
         if (cssUrl != null) {
             scene.getStylesheets().add(cssUrl.toExternalForm());
         }
 
         stage = new Stage();
-        stage.setTitle("NAS Custom Script Runner — UniversalLUKS & Rsync");
+        stage.setTitle("Script Runner — Remote NAS & Local Desktop SMB");
         if (owner != null) {
             stage.initOwner(owner);
         }
         stage.initModality(Modality.NONE);
-        stage.setMinWidth(880);
+        stage.setMinWidth(900);
         stage.setMinHeight(580);
         stage.setScene(scene);
     }
 
-    private VBox createDriveStatusCard(String heading, Label badge, Label detail) {
+    private ListView<RemoteScriptDescriptor> createScriptListView(
+            ObservableList<RemoteScriptDescriptor> items,
+            String placeholderText
+    ) {
+        ListView<RemoteScriptDescriptor> lv = new ListView<>(items);
+        lv.getStyleClass().add("script-list-view");
+        lv.setPlaceholder(new Label(placeholderText));
+        lv.setCellFactory(list -> new ScriptDescriptorCell());
+        lv.setOnMouseClicked(event -> {
+            if (event.getClickCount() == 2) {
+                RemoteScriptDescriptor sel = lv.getSelectionModel().getSelectedItem();
+                if (sel != null) {
+                    executeScriptWithConfirmation(sel);
+                }
+            }
+        });
+        lv.setOnKeyPressed(event -> {
+            if (event.getCode() == KeyCode.ENTER) {
+                RemoteScriptDescriptor sel = lv.getSelectionModel().getSelectedItem();
+                if (sel != null) {
+                    executeScriptWithConfirmation(sel);
+                }
+            }
+        });
+        return lv;
+    }
+
+    private RemoteScriptDescriptor selectedScript() {
+        if (scriptListsTabPane == null) return null;
+        Tab selTab = scriptListsTabPane.getSelectionModel().getSelectedItem();
+        if (selTab == localTab && localListView != null) {
+            return localListView.getSelectionModel().getSelectedItem();
+        }
+        return remoteListView != null ? remoteListView.getSelectionModel().getSelectedItem() : null;
+    }
+
+    private VBox createStatusCard(String heading, Label badge, Label detail, Button optionalAction) {
         VBox card = new VBox(5.0);
         card.getStyleClass().add("summary-card");
         Label title = new Label(heading);
@@ -401,7 +473,16 @@ public class ScriptRunnerWindow {
         HBox.setHgrow(spacer, Priority.ALWAYS);
         HBox top = new HBox(8.0, title, spacer, badge);
         top.setAlignment(Pos.CENTER_LEFT);
-        card.getChildren().addAll(top, detail);
+
+        if (optionalAction != null) {
+            Region dSpacer = new Region();
+            HBox.setHgrow(dSpacer, Priority.ALWAYS);
+            HBox bottom = new HBox(6.0, detail, dSpacer, optionalAction);
+            bottom.setAlignment(Pos.CENTER_LEFT);
+            card.getChildren().addAll(top, bottom);
+        } else {
+            card.getChildren().addAll(top, detail);
+        }
         return card;
     }
 
@@ -446,10 +527,10 @@ public class ScriptRunnerWindow {
 
         grid.add(new Label("Remote Script Dir:"), 0, 2);
         grid.add(scriptDirField, 1, 2);
-        grid.add(new Label("NAS_SAMBA_USER:"), 2, 2);
+        grid.add(new Label("SMB_USER:"), 2, 2);
         grid.add(sambaUserField, 3, 2);
 
-        Button pullBtn = new Button("Pull drives.env from Host");
+        Button pullBtn = new Button("Pull drives.env");
         pullBtn.getStyleClass().add("secondary-action-button");
         pullBtn.setOnAction(e -> pullDrivesEnvAsync());
 
@@ -465,7 +546,7 @@ public class ScriptRunnerWindow {
             saveProfileQuietly();
         });
 
-        Label hint = new Label("Injected as environment variables into every script (and stored in ~/.config/nas-scripts/drives.env).");
+        Label hint = new Label("Universal environment variables injected into NAS & desktop scripts (drives.env).");
         hint.getStyleClass().add("hint-label");
         Region sp = new Region();
         HBox.setHgrow(sp, Priority.ALWAYS);
@@ -473,7 +554,7 @@ public class ScriptRunnerWindow {
         btnRow.setAlignment(Pos.CENTER_LEFT);
 
         VBox content = new VBox(8.0, grid, btnRow);
-        TitledPane pane = new TitledPane("Universal Drive Environment Variables (drives.env)", content);
+        TitledPane pane = new TitledPane("Universal Drive & Samba Environment Variables (drives.env)", content);
         pane.setExpanded(false);
         pane.setAnimated(false);
         return pane;
@@ -508,11 +589,15 @@ public class ScriptRunnerWindow {
         );
     }
 
+    private String effectiveNasHost() {
+        String host = currentCredentials.effectiveNasHost(currentConfig, fallbackHostName);
+        return host.isBlank() ? "nas.localdomain" : host;
+    }
+
     private void refreshHeaderTargetLabel() {
         if (targetHostLabel == null) return;
-        String host = currentCredentials.effectiveNasHost(currentConfig, fallbackHostName);
         String user = currentCredentials.effectiveNasUsername(currentConfig);
-        targetHostLabel.setText(user + "@" + (host.isBlank() ? "nas.localdomain" : host) + ":" + currentConfig.nasOsSshPort());
+        targetHostLabel.setText("Remote: " + user + "@" + effectiveNasHost() + "  ·  Local: This PC");
     }
 
     private NasScriptBackend activeBackend() {
@@ -524,45 +609,82 @@ public class ScriptRunnerWindow {
     }
 
     private RunnerSecrets buildRunnerSecrets() {
-        // Convention: sudo uses same administrator SSH password; drives use stored LUKS passphrase
         String sudoPw = currentCredentials.effectiveNasPassword(currentConfig.useIloPasswordForNasSsh());
         String luksPw = currentCredentials.dmCryptPassphrase();
         return new RunnerSecrets(sudoPw, luksPw);
     }
 
-    private void refreshScriptsAndDrivesAsync(boolean quietIfOffline) {
+    private void refreshAllAsync(boolean quietIfRemoteOffline) {
         currentProfile = readProfileFromFields();
         saveProfileQuietly();
 
+        String nasHost = effectiveNasHost();
         SshConnectionConfig sshCfg = buildSshConfig();
         NasScriptBackend backend = activeBackend();
         RunnerProfileConfig profileSnap = currentProfile;
 
         executor.submit(() -> {
+            // 1. Always refresh local desktop scripts & GVFS SMB mount state immediately
             try {
-                List<RemoteScriptDescriptor> scripts = backend.discoverScripts(sshCfg, profileSnap);
-                List<DriveLockStatus> drives = backend.probeDriveStatuses(sshCfg, profileSnap);
+                List<RemoteScriptDescriptor> locals = localDesktopRunner.discoverLocalScripts();
+                LocalDesktopScriptRunner.LocalSmbMountStatus localMounts =
+                        localDesktopRunner.probeLocalSmbMounts(nasHost);
                 Platform.runLater(() -> {
-                    discoveredScripts.setAll(scripts);
-                    if (!scripts.isEmpty() && scriptListView != null
-                            && scriptListView.getSelectionModel().isEmpty()) {
-                        scriptListView.getSelectionModel().selectFirst();
+                    localDesktopScripts.setAll(locals);
+                    if (localTab != null) {
+                        localTab.setText("This Desktop PC — SMB (" + locals.size() + ")");
                     }
-                    updateDriveCards(drives);
-                    if (onScriptsUpdatedCallback != null) {
-                        onScriptsUpdatedCallback.accept(scripts);
+                    if (!locals.isEmpty() && localListView != null && localListView.getSelectionModel().isEmpty()) {
+                        localListView.getSelectionModel().selectFirst();
                     }
+                    updateDesktopMountCard(localMounts);
+                    notifyMenuCallback();
                 });
             } catch (Exception e) {
-                log.debug("Script Runner refresh skipped/failed: {}", e.getMessage());
-                if (!quietIfOffline) {
-                    Platform.runLater(() -> {
-                        appendOutput("[" + nowTs() + "] Refresh failed: " + e.getMessage() + "\n");
+                log.warn("Local desktop script discovery failed: {}", e.getMessage());
+            }
+
+            // 2. Refresh remote NAS scripts & LUKS drive statuses over SSH
+            try {
+                List<RemoteScriptDescriptor> remotes = backend.discoverScripts(sshCfg, profileSnap);
+                List<DriveLockStatus> drives = backend.probeDriveStatuses(sshCfg, profileSnap);
+                Platform.runLater(() -> {
+                    remoteScripts.setAll(remotes);
+                    if (remoteTab != null) {
+                        remoteTab.setText("Remote NAS Server (" + remotes.size() + ")");
+                    }
+                    if (!remotes.isEmpty() && remoteListView != null && remoteListView.getSelectionModel().isEmpty()) {
+                        remoteListView.getSelectionModel().selectFirst();
+                    }
+                    updateDriveCards(drives);
+                    notifyMenuCallback();
+                });
+            } catch (Exception e) {
+                log.debug("Remote NAS script refresh skipped/failed: {}", e.getMessage());
+                Platform.runLater(() -> {
+                    if (dataDriveBadge != null && "CHECKING".equals(dataDriveBadge.getText())) {
+                        setBadgeStyle(dataDriveBadge, "NAS OFFLINE", "pill-neutral");
+                        setBadgeStyle(backupDriveBadge, "NAS OFFLINE", "pill-neutral");
+                    }
+                    if (!quietIfRemoteOffline) {
+                        appendOutput("[" + nowTs() + "] Remote NAS SSH unreachable: " + e.getMessage() + "\n");
                         showToastEverywhere(ToastManager.Variant.ERROR, "NAS SSH Unreachable", e.getMessage(), null);
-                    });
-                }
+                    }
+                });
             }
         });
+    }
+
+    private void notifyMenuCallback() {
+        if (onScriptsUpdatedCallback != null) {
+            onScriptsUpdatedCallback.accept(List.copyOf(remoteScripts), List.copyOf(localDesktopScripts));
+        }
+    }
+
+    private void updateDesktopMountCard(LocalDesktopScriptRunner.LocalSmbMountStatus st) {
+        if (desktopMountBadge == null) return;
+        setBadgeStyle(desktopMountBadge, st.badgeText(), st.anyMounted() ? "pill-saved" : "pill-neutral");
+        desktopMountDetailLabel.setText(st.detailText());
     }
 
     private void updateDriveCards(List<DriveLockStatus> statuses) {
@@ -577,18 +699,11 @@ public class ScriptRunnerWindow {
     }
 
     private void applyDriveCardState(Label badge, Label detail, DriveLockStatus st) {
-        badge.getStyleClass().removeAll("pill-saved", "pill-warn", "pill-error", "pill-neutral");
-        badge.setText(st.badgeText());
-        if (st.isUnlockedAndMounted()) {
-            badge.getStyleClass().add("pill-saved");
-        } else if (!st.devicePresent()) {
-            badge.getStyleClass().add("pill-error");
-        } else if (st.luksUnlocked()) {
-            badge.getStyleClass().add("pill-warn");
-        } else {
-            badge.getStyleClass().add("pill-neutral");
-        }
-        String usage = st.usageSummary().isBlank() ? "" : "  ·  Used: " + st.usageSummary();
+        String style = st.isUnlockedAndMounted()
+                ? "pill-saved"
+                : (!st.devicePresent() ? "pill-error" : (st.luksUnlocked() ? "pill-warn" : "pill-neutral"));
+        setBadgeStyle(badge, st.badgeText(), style);
+        String usage = st.usageSummary().isBlank() ? "" : "  ·  " + st.usageSummary();
         detail.setText("/dev/mapper/" + st.mapperName() + " → " + st.mountPoint() + usage);
     }
 
@@ -602,26 +717,27 @@ public class ScriptRunnerWindow {
         NasScriptBackend backend = activeBackend();
         RunnerProfileConfig profileSnap = currentProfile;
 
-        setRunningUi(true, "Deploying universal @NAS-SCRIPT-META scripts...");
-        appendOutput("\n[" + nowTs() + "] === Deploying Universal Convention Scripts to "
+        setRunningUi(true, "Deploying convention scripts to " + profileSnap.remoteScriptDir() + "...");
+        appendOutput("\n[" + nowTs() + "] === Deploying Convention Scripts to "
                 + profileSnap.remoteScriptDir() + " ===\n");
 
         executor.submit(() -> {
             try {
                 int count = backend.deployBundledScripts(sshCfg, profileSnap,
                         msg -> Platform.runLater(() -> appendOutput("  " + msg + "\n")));
-                List<RemoteScriptDescriptor> scripts = backend.discoverScripts(sshCfg, profileSnap);
+                List<RemoteScriptDescriptor> remotes = backend.discoverScripts(sshCfg, profileSnap);
                 List<DriveLockStatus> drives = backend.probeDriveStatuses(sshCfg, profileSnap);
                 Platform.runLater(() -> {
                     setRunningUi(false, "Deployed " + count + " files to " + profileSnap.remoteScriptDir());
-                    discoveredScripts.setAll(scripts);
-                    updateDriveCards(drives);
-                    if (onScriptsUpdatedCallback != null) {
-                        onScriptsUpdatedCallback.accept(scripts);
+                    remoteScripts.setAll(remotes);
+                    if (remoteTab != null) {
+                        remoteTab.setText("Remote NAS Server (" + remotes.size() + ")");
                     }
+                    updateDriveCards(drives);
+                    notifyMenuCallback();
                     showToastEverywhere(ToastManager.Variant.INFO,
-                            "Scripts Deployed (" + count + " files)",
-                            "Installed universal @NAS-SCRIPT-META scripts and drives.env on host.",
+                            "NAS Scripts Deployed (" + count + " files)",
+                            "Updated ~/scripts and drives.env on " + effectiveNasHost(),
                             null);
                 });
             } catch (Exception e) {
@@ -688,7 +804,7 @@ public class ScriptRunnerWindow {
         if (running.get()) {
             showToastEverywhere(ToastManager.Variant.INFO,
                     "Script Already Running",
-                    "Wait for the active script to complete or click Cancel.",
+                    "Wait for the active script to finish or click Cancel.",
                     null);
             return;
         }
@@ -703,7 +819,7 @@ public class ScriptRunnerWindow {
                 confirm.initOwner(ownerStage);
             }
             confirm.setTitle("Confirm Script Execution");
-            confirm.setHeaderText(script.name() + " (" + script.fileName() + ")");
+            confirm.setHeaderText(script.name());
             confirm.setContentText(script.description() + "\n\nProceed?");
             Optional<ButtonType> res = confirm.showAndWait();
             if (res.isEmpty() || res.get() != ButtonType.OK) {
@@ -718,40 +834,61 @@ public class ScriptRunnerWindow {
         currentProfile = readProfileFromFields();
         saveProfileQuietly();
 
+        String nasHost = effectiveNasHost();
         SshConnectionConfig sshCfg = buildSshConfig();
         RunnerSecrets secrets = buildRunnerSecrets();
         NasScriptBackend backend = activeBackend();
         RunnerProfileConfig profileSnap = currentProfile;
 
-        setRunningUi(true, "Running " + script.name() + "...");
-        appendOutput("\n[" + nowTs() + "] ▶ Running " + script.name() + " (" + script.remotePath() + ")\n");
+        String whereTag = script.localExecution() ? "[This Desktop PC]" : "[Remote NAS]";
+        setRunningUi(true, whereTag + " Running " + script.name() + "...");
+        appendOutput("\n[" + nowTs() + "] ▶ " + whereTag + " " + script.name() + " (" + script.fileName() + ")\n");
 
         executor.submit(() -> {
             try {
-                ScriptExecutionResult result = backend.executeScript(
-                        script,
-                        sshCfg,
-                        profileSnap,
-                        secrets,
-                        chunk -> Platform.runLater(() -> appendOutput(chunk)),
-                        cancelRequested::get
-                );
+                ScriptExecutionResult result;
+                if (script.localExecution()) {
+                    result = localDesktopRunner.executeLocalScript(
+                            script,
+                            nasHost,
+                            profileSnap,
+                            secrets.sudoPassword(),
+                            chunk -> Platform.runLater(() -> appendOutput(chunk)),
+                            cancelRequested::get
+                    );
+                } else {
+                    result = backend.executeScript(
+                            script,
+                            sshCfg,
+                            profileSnap,
+                            secrets,
+                            chunk -> Platform.runLater(() -> appendOutput(chunk)),
+                            cancelRequested::get
+                    );
+                }
+
+                LocalDesktopScriptRunner.LocalSmbMountStatus localMounts =
+                        localDesktopRunner.probeLocalSmbMounts(nasHost);
                 List<DriveLockStatus> updatedDrives = List.of();
-                try {
-                    updatedDrives = backend.probeDriveStatuses(sshCfg, profileSnap);
-                } catch (Exception ignored) {
+                if (!script.localExecution()) {
+                    try {
+                        updatedDrives = backend.probeDriveStatuses(sshCfg, profileSnap);
+                    } catch (Exception ignored) {
+                    }
                 }
                 List<DriveLockStatus> finalDrives = updatedDrives;
+
                 Platform.runLater(() -> {
                     running.set(false);
                     applyExecutionResultUi(result);
+                    updateDesktopMountCard(localMounts);
                     if (!finalDrives.isEmpty()) {
                         updateDriveCards(finalDrives);
                     }
                     emitOutcomeToast(result);
                 });
             } catch (Exception e) {
-                log.warn("Remote script execution failed: {}", script.fileName(), e);
+                log.warn("Script execution failed: {}", script.fileName(), e);
                 Platform.runLater(() -> {
                     running.set(false);
                     setRunningUi(false, "Error: " + e.getMessage());
@@ -785,7 +922,8 @@ public class ScriptRunnerWindow {
             case OK_ALREADY_UNLOCKED, OK_ALREADY_LOCKED, OK_GENERIC -> ToastManager.Variant.INFO;
             default -> ToastManager.Variant.ERROR;
         };
-        String title = result.script().name() + " — " + st.headline();
+        String prefix = result.script().localExecution() ? "[This PC] " : "[NAS] ";
+        String title = prefix + result.script().name() + " — " + st.headline();
         showToastEverywhere(variant, title, result.summaryMessage(), result.rawExitCode());
     }
 
@@ -805,7 +943,8 @@ public class ScriptRunnerWindow {
         runSelectedButton.setDisable(isRunning);
         refreshButton.setDisable(isRunning);
         deployButton.setDisable(isRunning);
-        cancelButton.setDisable(!isRunning);
+        cancelButton.setVisible(isRunning);
+        cancelButton.setManaged(isRunning);
         if (isRunning) {
             setBadgeStyle(executionBadgeLabel, "RUNNING", "pill-active");
         }
@@ -832,13 +971,13 @@ public class ScriptRunnerWindow {
         }
     }
 
-    public void closeIfOpen() {
+    public void shutdown() {
         cancelRequested.set(true);
-        executor.shutdownNow();
         conventionsHelpWindow.closeIfOpen();
         if (stage != null) {
             stage.close();
         }
+        executor.shutdownNow();
     }
 
     private static String nowTs() {
@@ -855,7 +994,8 @@ public class ScriptRunnerWindow {
                 return;
             }
 
-            Label catPill = new Label(item.category().getCode());
+            String badgeLabel = item.localExecution() ? "THIS PC · " + item.category().getCode() : item.category().getCode();
+            Label catPill = new Label(badgeLabel);
             catPill.getStyleClass().add(categoryStyle(item.category()));
 
             Label nameLbl = new Label(item.name());
@@ -874,11 +1014,7 @@ public class ScriptRunnerWindow {
             descLbl.getStyleClass().add("hint-label");
             descLbl.setWrapText(true);
 
-            String meta = "tokens: " + item.tokenSummaryBadge();
-            if (!item.requiredEnvVars().isEmpty()) {
-                meta += "  ·  env: " + String.join(", ", item.requiredEnvVars());
-            }
-            Label metaLbl = new Label(meta);
+            Label metaLbl = new Label("tokens: " + item.tokenSummaryBadge());
             metaLbl.getStyleClass().add("script-card-meta");
 
             VBox box = new VBox(3.0, row1, descLbl, metaLbl);

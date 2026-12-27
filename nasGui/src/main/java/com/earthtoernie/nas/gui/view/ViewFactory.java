@@ -104,11 +104,12 @@ public class ViewFactory {
     }
 
     public void showScriptRunnerWindow(
+            int initialTabIndex,
             NasConfig currentConfig,
             NasCredentials currentCredentials,
             String fallbackHost
     ) {
-        scriptRunnerWindow.show(primaryStage, currentConfig, currentCredentials, fallbackHost);
+        scriptRunnerWindow.show(primaryStage, initialTabIndex, currentConfig, currentCredentials, fallbackHost);
     }
 
     private void initializePrimaryStage(BaseController controller, String title) {
@@ -121,7 +122,7 @@ public class ViewFactory {
         primaryStage.setScene(scene);
         primaryStage.setOnCloseRequest(event -> {
             quickTipsWindow.closeIfOpen();
-            scriptRunnerWindow.closeIfOpen();
+            scriptRunnerWindow.shutdown();
             if (secretsStage != null) {
                 secretsStage.close();
             }

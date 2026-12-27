@@ -45,6 +45,7 @@ public final class AnsiStreamSanitizer {
     private ByteBuffer pendingBytes = ByteBuffer.allocate(8192);
     private State state = State.NORMAL;
     private int stringSeqLen = 0;
+    private boolean pendingCarriageReturn = false;
 
     /**
      * Stateless helper for stripping all ANSI / VT100 / OSC (both {@code BEL} and {@code ESC \} ST)
@@ -124,14 +125,26 @@ public final class AnsiStreamSanitizer {
                         state = State.DCS;
                         stringSeqLen = 0;
                     } else if (normalizeControlChars) {
-                        if (c == '\r' || c == '\u0007' || c == '\u0000') {
-                            // Drop CR, BEL, and NUL for JavaFX TextArea
+                        if (c == '\r') {
+                            pendingCarriageReturn = true;
+                        } else if (c == '\n') {
+                            pendingCarriageReturn = false;
+                            out.append('\n');
+                        } else if (c == '\u0007' || c == '\u0000') {
+                            // Drop BEL and NUL for JavaFX TextArea
                         } else if (c == '\u0008') {
+                            pendingCarriageReturn = false;
                             int outLen = out.length();
                             if (outLen > 0 && out.charAt(outLen - 1) != '\n') {
                                 out.setLength(outLen - 1);
                             }
                         } else {
+                            if (pendingCarriageReturn) {
+                                pendingCarriageReturn = false;
+                                if (!out.isEmpty() && out.charAt(out.length() - 1) != '\n') {
+                                    out.append('\n');
+                                }
+                            }
                             out.append(c);
                         }
                     } else {

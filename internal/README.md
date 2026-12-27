@@ -12,6 +12,6 @@ For the maintained documentation collection, see **[../docs/README.md](../docs/R
 - **[scripts/drives.env.example](scripts/drives.env.example)** — Universal drive environment template (`~/.config/nas-scripts/drives.env`).
 - **[scripts/original/](scripts/original/)** — Verbatim snapshot of the original `/home/administrator/*.sh` scripts on `nas.localdomain`.
 - **[scripts/universal/](scripts/universal/)** — Filename-convention NAS scripts deployed to `administrator@nas.localdomain:~/scripts/` (and bundled as classpath resources inside `scriptRunner`).
-- **[scripts/desktop-client/](scripts/desktop-client/)** — Local Ubuntu desktop workstation CIFS/SMB mount & unmount scripts:
+- **[scripts/desktop-client/](scripts/desktop-client/)** — Local Ubuntu desktop workstation SMB 3.1.1 mount & unmount scripts (rootless `gio mount` → `~/nas/<share>` by default, zero `sudo`):
   - **[scripts/desktop-client/original/](scripts/desktop-client/original/)** — Original `mount-stuff.sh` and `unmount-stuff.sh` moved from the repository root.
-  - **[scripts/desktop-client/universal/](scripts/desktop-client/universal/)** — Convention-named `60_local_isadmin__mount-smb-stuff.sh` and `65_local_isadmin__unmount-smb-stuff.sh` (documented in **[../docs/DESKTOP_SMB_CLIENT.md](../docs/DESKTOP_SMB_CLIENT.md)**).
+  - **[scripts/desktop-client/universal/](scripts/desktop-client/universal/)** — Convention-named `60_local_smbuser__mount-smb-stuff.sh` .. `69_local_smbuser__unmount-all-smb.sh` + `_lib_desktop_smb.sh` (documented in **[../docs/DESKTOP_SMB_CLIENT.md](../docs/DESKTOP_SMB_CLIENT.md)**).

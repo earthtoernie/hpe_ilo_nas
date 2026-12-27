@@ -108,9 +108,13 @@ Because SSH `ChannelExec` runs with `PTY` disabled (`setPty(false)`), piped secr
 | `45_isadmin_hddsn1_confirm__unmount-nasdrive.sh` | `45`, `isadmin`, `hddsn1`, `confirm` | Close idle SMB handles, unmount, and `luksClose` primary NAS drive |
 | `50_isadmin_hddsn1_hddsn2_confirm__lock-all-drives.sh` | `50`, `isadmin`, `hddsn1`, `hddsn2`, `confirm` | Flush, unmount, and `luksClose` both 4 TB drives |
 
-### Desktop Workstation CIFS Mount Scripts (`internal/scripts/desktop-client/`)
+### Desktop Workstation SMB Mount Scripts (`internal/scripts/desktop-client/universal/` — Rootless, No `sudo`!)
 
 | Filename | Parsed Tokens | Action |
 | --- | --- | --- |
-| `60_local_isadmin__mount-smb-stuff.sh` | `60`, `local`, `isadmin` | Mount `//nas.localdomain/stuff` at `/mnt/stuff` on Ubuntu desktop (`SMB 3.1.1`) |
-| `65_local_isadmin__unmount-smb-stuff.sh` | `65`, `local`, `isadmin` | Unmount `/mnt/stuff` cleanly on Ubuntu desktop before locking NAS |
+| `60_local_smbuser__mount-smb-stuff.sh` | `60`, `local`, `smbuser` | Rootless `gio mount` of `//nas.localdomain/stuff` at `~/nas/stuff` (`SMB 3.1.1`) |
+| `61_local_smbuser__mount-smb-ubuntu-stuff.sh` | `61`, `local`, `smbuser` | Rootless `gio mount` of `//nas.localdomain/ubuntu_stuff` at `~/nas/ubuntu_stuff` |
+| `62_local_smbuser__mount-smb-windows-backup.sh` | `62`, `local`, `smbuser` | Rootless `gio mount` of `//nas.localdomain/windows_backup` at `~/nas/windows_backup` |
+| `63_local_smbuser__mount-smb-more-stuff.sh` | `63`, `local`, `smbuser` | Rootless `gio mount` of `//nas.localdomain/more_stuff` at `~/nas/more_stuff` |
+| `65_local_smbuser__unmount-smb-stuff.sh` | `65`, `local`, `smbuser` | Unmount `stuff` on this PC and clean up `~/nas/stuff` shortcut |
+| `69_local_smbuser__unmount-all-smb.sh` | `69`, `local`, `smbuser` | Unmount all mounted NAS SMB shares on this PC before locking NAS drives |

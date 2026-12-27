@@ -75,44 +75,29 @@
                     </Menu>
                     <Menu mnemonicParsing="false" text="Scripts">
                         <items>
-                            <MenuItem mnemonicParsing="false" onAction="#openScriptRunnerAction" text="Open NAS Script Runner...">
+                            <MenuItem mnemonicParsing="false" onAction="#openScriptRunnerAction" text="Open Script Runner (NAS &amp; This PC)...">
                                 <accelerator>
                                     <KeyCodeCombination alt="UP" control="UP" meta="UP" shift="UP" shortcut="DOWN" code="R"/>
                                 </accelerator>
                             </MenuItem>
-                            <MenuItem mnemonicParsing="false" onAction="#refreshHostScriptsMenuAction" text="Refresh Discovered Host Scripts"/>
+                            <MenuItem mnemonicParsing="false" onAction="#openDesktopScriptRunnerTabAction" text="Open Local Desktop SMB Mounts..."/>
                             <SeparatorMenuItem/>
-                            <Menu fx:id="discoveredScriptsSubMenu" mnemonicParsing="false" text="Quick Run Host Script">
+                            <MenuItem mnemonicParsing="false" onAction="#runLocalMountStuffNowAction" text="This PC: Mount 'stuff' (~/nas/stuff)"/>
+                            <MenuItem mnemonicParsing="false" onAction="#runLocalUnmountStuffNowAction" text="This PC: Unmount 'stuff'"/>
+                            <Menu fx:id="localDesktopScriptsSubMenu" mnemonicParsing="false" text="This PC: More Desktop SMB Shares">
                                 <items>
-                                    <MenuItem disable="true" mnemonicParsing="false" text="(Open Script Runner or Refresh while NAS is online)"/>
-                                </items>
-                            </Menu>
-                            <Menu fx:id="describeScriptsSubMenu" mnemonicParsing="false" text="Describe Host Script">
-                                <items>
-                                    <MenuItem disable="true" mnemonicParsing="false" text="(Open Script Runner or Refresh while NAS is online)"/>
+                                    <MenuItem mnemonicParsing="false" onAction="#openLocalNasFolderAction" text="Open ~/nas Folder in Files"/>
                                 </items>
                             </Menu>
                             <SeparatorMenuItem/>
-                            <MenuItem mnemonicParsing="false" onAction="#openScriptConventionsHelpAction" text="Conventions Help (Filename Tokens)..."/>
-                            <MenuItem mnemonicParsing="false" onAction="#openScriptDescribeAction" text="Describe Filename / Token Decoder..."/>
-                        </items>
-                    </Menu>
-                    <Menu mnemonicParsing="false" text="Local Scripts">
-                        <items>
-                            <MenuItem mnemonicParsing="false" onAction="#copyLocalMountStuffAction" text="Copy: Mount 'stuff' (/mnt/stuff)"/>
-                            <MenuItem mnemonicParsing="false" onAction="#copyLocalUnmountStuffAction" text="Copy: Unmount 'stuff' (/mnt/stuff)"/>
+                            <Menu fx:id="discoveredScriptsSubMenu" mnemonicParsing="false" text="Remote NAS: Run Host Script">
+                                <items>
+                                    <MenuItem disable="true" mnemonicParsing="false" text="(Boot NAS or click Refresh Scripts)"/>
+                                </items>
+                            </Menu>
+                            <MenuItem mnemonicParsing="false" onAction="#refreshHostScriptsMenuAction" text="Refresh Scripts List"/>
                             <SeparatorMenuItem/>
-                            <MenuItem mnemonicParsing="false" onAction="#copyLocalMountUbuntuStuffAction" text="Copy: Mount 'ubuntu_stuff' (/mnt/ubuntu_stuff)"/>
-                            <MenuItem mnemonicParsing="false" onAction="#copyLocalUnmountUbuntuStuffAction" text="Copy: Unmount 'ubuntu_stuff' (/mnt/ubuntu_stuff)"/>
-                            <MenuItem mnemonicParsing="false" onAction="#copyLocalMountWindowsBackupAction" text="Copy: Mount 'windows_backup' (/mnt/windows_backup)"/>
-                            <MenuItem mnemonicParsing="false" onAction="#copyLocalUnmountWindowsBackupAction" text="Copy: Unmount 'windows_backup' (/mnt/windows_backup)"/>
-                            <MenuItem mnemonicParsing="false" onAction="#copyLocalMountMoreStuffAction" text="Copy: Mount 'more_stuff' (/mnt/more_stuff)"/>
-                            <MenuItem mnemonicParsing="false" onAction="#copyLocalUnmountMoreStuffAction" text="Copy: Unmount 'more_stuff' (/mnt/more_stuff)"/>
-                            <SeparatorMenuItem/>
-                            <MenuItem mnemonicParsing="false" onAction="#copyLocalMountScriptPathAction" text="Copy Script Cmd: 60_local_isadmin__mount-smb-stuff.sh"/>
-                            <MenuItem mnemonicParsing="false" onAction="#copyLocalUnmountScriptPathAction" text="Copy Script Cmd: 65_local_isadmin__unmount-smb-stuff.sh"/>
-                            <SeparatorMenuItem/>
-                            <MenuItem mnemonicParsing="false" onAction="#copyLocalSmbCredsSetupAction" text="Copy: One-Time ~/.smbcreds Setup Template"/>
+                            <MenuItem mnemonicParsing="false" onAction="#openScriptConventionsHelpAction" text="Conventions &amp; Describe Decoder..."/>
                         </items>
                     </Menu>
                     <Menu mnemonicParsing="false" text="Help">

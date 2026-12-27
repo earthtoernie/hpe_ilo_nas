@@ -47,6 +47,7 @@ public class ScriptConventionsHelpWindow {
     private ComboBox<RemoteScriptDescriptor> discoveredCombo;
     private TextField filenameInputField;
     private TextArea describeOutputArea;
+    private List<RemoteScriptDescriptor> knownScripts = List.of();
     private RunnerProfileConfig currentProfile = RunnerProfileConfig.defaults();
 
     public void show(
@@ -57,13 +58,12 @@ public class ScriptConventionsHelpWindow {
             RunnerProfileConfig profile
     ) {
         this.currentProfile = profile != null ? profile : RunnerProfileConfig.defaults();
+        this.knownScripts = discoveredScripts != null ? List.copyOf(discoveredScripts) : List.of();
         if (stage == null) {
             buildStage(owner);
         }
 
-        if (discoveredScripts != null) {
-            discoveredCombo.setItems(FXCollections.observableArrayList(discoveredScripts));
-        }
+        discoveredCombo.setItems(FXCollections.observableArrayList(this.knownScripts));
 
         if (initialScript != null) {
             discoveredCombo.getSelectionModel().select(initialScript);
@@ -262,7 +262,7 @@ public class ScriptConventionsHelpWindow {
 
         Button desktopSampleBtn = new Button("Desktop Sample");
         desktopSampleBtn.getStyleClass().add("secondary-action-button");
-        desktopSampleBtn.setOnAction(e -> filenameInputField.setText("60_local_isadmin__mount-smb-stuff.sh"));
+        desktopSampleBtn.setOnAction(e -> filenameInputField.setText("60_local_smbuser__mount-smb-stuff.sh"));
 
         Button copyBtn = new Button("Copy Description");
         copyBtn.getStyleClass().add("secondary-action-button");
@@ -289,8 +289,18 @@ public class ScriptConventionsHelpWindow {
         if (describeOutputArea == null) {
             return;
         }
+        String effectiveHeader = optionalHeader;
+        if (effectiveHeader == null && rawFileName != null) {
+            String trimmed = rawFileName.trim();
+            for (RemoteScriptDescriptor d : knownScripts) {
+                if (d.fileName().equalsIgnoreCase(trimmed)) {
+                    effectiveHeader = "# @name: " + d.name() + "\n# @description: " + d.description();
+                    break;
+                }
+            }
+        }
         ScriptDescriptionReport report = ScriptHeaderParser.describeFilename(
-                rawFileName, optionalHeader, currentProfile);
+                rawFileName, effectiveHeader, currentProfile);
         describeOutputArea.setText(report.formatFullExplanation());
     }
 

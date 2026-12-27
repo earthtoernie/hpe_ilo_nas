@@ -37,6 +37,7 @@ import javafx.scene.control.Menu;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.PasswordField;
 import javafx.scene.control.ProgressBar;
+import javafx.scene.control.SeparatorMenuItem;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 import javafx.scene.control.TableColumn;
@@ -44,8 +45,6 @@ import javafx.scene.control.TableView;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
 import javafx.scene.control.ToggleButton;
-import javafx.scene.input.Clipboard;
-import javafx.scene.input.ClipboardContent;
 import javafx.scene.input.KeyCode;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -159,7 +158,7 @@ public class MainWindowController extends BaseController implements Initializabl
     @FXML private Button probeButton;
     @FXML private Button testSshButton;
     @FXML private Menu discoveredScriptsSubMenu;
-    @FXML private Menu describeScriptsSubMenu;
+    @FXML private Menu localDesktopScriptsSubMenu;
 
     // Center Tabs
     @FXML private TabPane mainTabPane;
@@ -211,6 +210,9 @@ public class MainWindowController extends BaseController implements Initializabl
 
         detailConfigPathLabel.setText(getNasManagerService().getConfigStore().getConfigFile().toString());
         appendLog("HPE iLO NAS Manager ready. Vault backend: " + getNasManagerService().getSecretStore().backendName());
+        if (getViewFactory() != null) {
+            getViewFactory().getScriptRunnerWindow().setOnScriptsUpdatedCallback(this::rebuildDiscoveredScriptsMenus);
+        }
 
         refreshPipelineBar();
         loadConfigAndSecrets(true);
@@ -298,6 +300,7 @@ public class MainWindowController extends BaseController implements Initializabl
                     }
 
                     refreshAllPipelineStatesAsync(false);
+                    refreshHostScriptsMenuAction(null);
                 });
             } catch (Exception e) {
                 log.warn("Could not load config/secrets: {}", e.getMessage());
@@ -1370,106 +1373,44 @@ public class MainWindowController extends BaseController implements Initializabl
         getViewFactory().showQuickTipsWindow(currentConfig, currentCredentials);
     }
 
-    // --- Local PC Scripts Menu (Copy to Clipboard + Toast) ---
-
-    @FXML
-    void copyLocalMountStuffAction(ActionEvent event) {
-        copyLocalSmbMountCommand("stuff");
-    }
-
-    @FXML
-    void copyLocalUnmountStuffAction(ActionEvent event) {
-        copyLocalSmbUnmountCommand("stuff");
-    }
-
-    @FXML
-    void copyLocalMountUbuntuStuffAction(ActionEvent event) {
-        copyLocalSmbMountCommand("ubuntu_stuff");
-    }
-
-    @FXML
-    void copyLocalUnmountUbuntuStuffAction(ActionEvent event) {
-        copyLocalSmbUnmountCommand("ubuntu_stuff");
-    }
-
-    @FXML
-    void copyLocalMountWindowsBackupAction(ActionEvent event) {
-        copyLocalSmbMountCommand("windows_backup");
-    }
-
-    @FXML
-    void copyLocalUnmountWindowsBackupAction(ActionEvent event) {
-        copyLocalSmbUnmountCommand("windows_backup");
-    }
-
-    @FXML
-    void copyLocalMountMoreStuffAction(ActionEvent event) {
-        copyLocalSmbMountCommand("more_stuff");
-    }
-
-    @FXML
-    void copyLocalUnmountMoreStuffAction(ActionEvent event) {
-        copyLocalSmbUnmountCommand("more_stuff");
-    }
-
-    @FXML
-    void copyLocalMountScriptPathAction(ActionEvent event) {
-        String cmd = "./internal/scripts/desktop-client/universal/60_local_isadmin__mount-smb-stuff.sh";
-        copyCommandWithToast(ToastManager.Variant.UNLOCK_SUCCESS,
-                "Copied Local Mount Script — Run in Desktop Terminal", cmd);
-    }
-
-    @FXML
-    void copyLocalUnmountScriptPathAction(ActionEvent event) {
-        String cmd = "./internal/scripts/desktop-client/universal/65_local_isadmin__unmount-smb-stuff.sh";
-        copyCommandWithToast(ToastManager.Variant.LOCK_SUCCESS,
-                "Copied Local Unmount Script — Run in Desktop Terminal", cmd);
-    }
-
-    @FXML
-    void copyLocalSmbCredsSetupAction(ActionEvent event) {
-        String home = System.getProperty("user.home", "/home/<desktop-user>");
-        String cmd = "printf 'username=nasuser\\npassword=YOUR_NASUSER_PASSWORD\\n' > "
-                + home + "/.smbcreds && chmod 600 " + home + "/.smbcreds";
-        copyCommandWithToast(ToastManager.Variant.INFO,
-                "Copied ~/.smbcreds Template — Edit Password & Run Locally", cmd);
-    }
-
-    private void copyLocalSmbMountCommand(String shareName) {
-        String nasHost = currentCredentials.effectiveNasHost(currentConfig, fallbackRedfishHostName());
-        if (nasHost.isBlank()) {
-            nasHost = "nas.localdomain";
-        }
-        String localUser = System.getProperty("user.name", "desktopuser");
-        String localHome = System.getProperty("user.home", "/home/" + localUser);
-        String mountDir = "/mnt/" + shareName;
-        String cmd = "sudo mkdir -p " + mountDir
-                + " && sudo mount -t cifs //" + nasHost + "/" + shareName + " " + mountDir
-                + " -o credentials=" + localHome + "/.smbcreds,uid=" + localUser + ",gid=" + localUser
-                + ",vers=3.1.1,file_mode=0770,dir_mode=0770";
-        copyCommandWithToast(ToastManager.Variant.UNLOCK_SUCCESS,
-                "Copied Mount '" + shareName + "' — Paste in Local PC Terminal", cmd);
-    }
-
-    private void copyLocalSmbUnmountCommand(String shareName) {
-        String mountDir = "/mnt/" + shareName;
-        String cmd = "sudo umount " + mountDir;
-        copyCommandWithToast(ToastManager.Variant.LOCK_SUCCESS,
-                "Copied Unmount '" + shareName + "' — Paste in Local PC Terminal", cmd);
-    }
-
-    private void copyCommandWithToast(ToastManager.Variant variant, String title, String command) {
-        ClipboardContent cc = new ClipboardContent();
-        cc.putString(command);
-        Clipboard.getSystemClipboard().setContent(cc);
-        appendLog(title + ": " + command);
-        ToastManager.show(getViewFactory().getPrimaryStage(), variant, title, "Run locally:  " + command);
-    }
+    // --- Unified Remote NAS & Local Desktop Script Runner Actions ---
 
     @FXML
     void openScriptRunnerAction(ActionEvent event) {
-        getViewFactory().getScriptRunnerWindow().setOnScriptsUpdatedCallback(this::rebuildDiscoveredScriptsMenu);
-        getViewFactory().showScriptRunnerWindow(currentConfig, currentCredentials, fallbackRedfishHostName());
+        getViewFactory().showScriptRunnerWindow(0, currentConfig, currentCredentials, fallbackRedfishHostName());
+    }
+
+    @FXML
+    void openDesktopScriptRunnerTabAction(ActionEvent event) {
+        getViewFactory().showScriptRunnerWindow(1, currentConfig, currentCredentials, fallbackRedfishHostName());
+    }
+
+    @FXML
+    void runLocalMountStuffNowAction(ActionEvent event) {
+        getViewFactory().getScriptRunnerWindow().runLocalScriptByPrefix(
+                getViewFactory().getPrimaryStage(),
+                currentConfig,
+                currentCredentials,
+                fallbackRedfishHostName(),
+                "60_"
+        );
+    }
+
+    @FXML
+    void runLocalUnmountStuffNowAction(ActionEvent event) {
+        getViewFactory().getScriptRunnerWindow().runLocalScriptByPrefix(
+                getViewFactory().getPrimaryStage(),
+                currentConfig,
+                currentCredentials,
+                fallbackRedfishHostName(),
+                "65_"
+        );
+    }
+
+    @FXML
+    void openLocalNasFolderAction(ActionEvent event) {
+        getViewFactory().getScriptRunnerWindow().openLocalNasFolderOnDesktop(
+                getViewFactory().getPrimaryStage());
     }
 
     @FXML
@@ -1481,16 +1422,10 @@ public class MainWindowController extends BaseController implements Initializabl
     }
 
     @FXML
-    void openScriptDescribeAction(ActionEvent event) {
-        getViewFactory().getScriptRunnerWindow().updateConnectionState(
-                currentConfig, currentCredentials, fallbackRedfishHostName());
-        getViewFactory().getScriptRunnerWindow().showConventionsHelp(
-                getViewFactory().getPrimaryStage(), 1, null);
-    }
-
-    @FXML
     void refreshHostScriptsMenuAction(ActionEvent event) {
-        getViewFactory().getScriptRunnerWindow().setOnScriptsUpdatedCallback(this::rebuildDiscoveredScriptsMenu);
+        if (getViewFactory() == null) {
+            return;
+        }
         getViewFactory().getScriptRunnerWindow().refreshScriptsInBackground(
                 getViewFactory().getPrimaryStage(),
                 currentConfig,
@@ -1499,46 +1434,52 @@ public class MainWindowController extends BaseController implements Initializabl
         );
     }
 
-    private void rebuildDiscoveredScriptsMenu(List<RemoteScriptDescriptor> scripts) {
-        if (discoveredScriptsSubMenu == null) {
-            return;
-        }
-        discoveredScriptsSubMenu.getItems().clear();
-        if (describeScriptsSubMenu != null) {
-            describeScriptsSubMenu.getItems().clear();
-        }
-        if (scripts == null || scripts.isEmpty()) {
-            MenuItem none = new MenuItem("(No convention scripts found in ~/scripts)");
-            none.setDisable(true);
-            discoveredScriptsSubMenu.getItems().add(none);
-            if (describeScriptsSubMenu != null) {
-                MenuItem noneDesc = new MenuItem("(No convention scripts found in ~/scripts)");
-                noneDesc.setDisable(true);
-                describeScriptsSubMenu.getItems().add(noneDesc);
+    private void rebuildDiscoveredScriptsMenus(
+            List<RemoteScriptDescriptor> remoteScripts,
+            List<RemoteScriptDescriptor> localScripts
+    ) {
+        if (discoveredScriptsSubMenu != null) {
+            discoveredScriptsSubMenu.getItems().clear();
+            if (remoteScripts == null || remoteScripts.isEmpty()) {
+                MenuItem none = new MenuItem("(NAS offline or ~/scripts empty)");
+                none.setDisable(true);
+                discoveredScriptsSubMenu.getItems().add(none);
+            } else {
+                for (RemoteScriptDescriptor script : remoteScripts) {
+                    MenuItem item = new MenuItem("[" + script.category().getCode() + "] " + script.name());
+                    item.setOnAction(e -> getViewFactory().getScriptRunnerWindow().triggerScriptExecution(
+                            getViewFactory().getPrimaryStage(),
+                            currentConfig,
+                            currentCredentials,
+                            fallbackRedfishHostName(),
+                            script
+                    ));
+                    discoveredScriptsSubMenu.getItems().add(item);
+                }
             }
-            return;
         }
-        for (RemoteScriptDescriptor script : scripts) {
-            MenuItem item = new MenuItem("[" + script.category().getCode() + "] " + script.name());
-            item.setOnAction(e -> getViewFactory().getScriptRunnerWindow().triggerScriptExecution(
-                    getViewFactory().getPrimaryStage(),
-                    currentConfig,
-                    currentCredentials,
-                    fallbackRedfishHostName(),
-                    script
-            ));
-            discoveredScriptsSubMenu.getItems().add(item);
 
-            if (describeScriptsSubMenu != null) {
-                MenuItem descItem = new MenuItem("Describe: " + script.fileName());
-                descItem.setOnAction(e -> {
-                    getViewFactory().getScriptRunnerWindow().updateConnectionState(
-                            currentConfig, currentCredentials, fallbackRedfishHostName());
-                    getViewFactory().getScriptRunnerWindow().showConventionsHelp(
-                            getViewFactory().getPrimaryStage(), 1, script);
-                });
-                describeScriptsSubMenu.getItems().add(descItem);
+        if (localDesktopScriptsSubMenu != null) {
+            localDesktopScriptsSubMenu.getItems().clear();
+            if (localScripts != null) {
+                for (RemoteScriptDescriptor script : localScripts) {
+                    MenuItem item = new MenuItem(script.name());
+                    item.setOnAction(e -> getViewFactory().getScriptRunnerWindow().triggerScriptExecution(
+                            getViewFactory().getPrimaryStage(),
+                            currentConfig,
+                            currentCredentials,
+                            fallbackRedfishHostName(),
+                            script
+                    ));
+                    localDesktopScriptsSubMenu.getItems().add(item);
+                }
+                if (!localScripts.isEmpty()) {
+                    localDesktopScriptsSubMenu.getItems().add(new SeparatorMenuItem());
+                }
             }
+            MenuItem openFolder = new MenuItem("Open ~/nas Folder in Files");
+            openFolder.setOnAction(this::openLocalNasFolderAction);
+            localDesktopScriptsSubMenu.getItems().add(openFolder);
         }
     }
 

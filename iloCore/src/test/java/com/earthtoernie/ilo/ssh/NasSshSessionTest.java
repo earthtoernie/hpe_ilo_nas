@@ -82,5 +82,9 @@ class NasSshSessionTest {
             rebuilt7.append(chunked.acceptBytes(utf8WithEllipsis, pos, n));
         }
         assertEquals(expected + "status…ok\n", rebuilt7.toString());
+
+        // 4. Bare '\r' progress updates (e.g. rsync --info=progress2) split onto separate lines instead of gluing together
+        String progress = "10% 50MB/s\r50% 80MB/s\r100% done\r\n";
+        assertEquals("10% 50MB/s\n50% 80MB/s\n100% done\n", NasSshSession.sanitizeTerminalText(progress));
     }
 }
