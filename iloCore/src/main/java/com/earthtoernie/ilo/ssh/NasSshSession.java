@@ -148,6 +148,7 @@ public class NasSshSession {
 
             Session boundSession = session;
             ChannelShell boundChannel = channel;
+            AnsiStreamSanitizer streamSanitizer = new AnsiStreamSanitizer();
             Thread.ofVirtual().name("nas-ssh-reader").start(() -> {
                 byte[] buf = new byte[2048];
                 try {
@@ -157,8 +158,7 @@ public class NasSshSession {
                             break;
                         }
                         if (n > 0 && onOutput != null) {
-                            String raw = new String(buf, 0, n, StandardCharsets.UTF_8);
-                            String clean = sanitizeTerminalText(raw);
+                            String clean = streamSanitizer.acceptBytes(buf, 0, n);
                             if (!clean.isEmpty()) {
                                 onOutput.accept(clean);
                             }
@@ -213,11 +213,6 @@ public class NasSshSession {
     }
 
     static String sanitizeTerminalText(String raw) {
-        String stripped = VspAutomation.stripAnsi(raw);
-        // Normalize CRLF -> LF, remove BEL and backspace control artifacts for JavaFX TextArea
-        return stripped
-                .replace("\r\n", "\n")
-                .replace("\r", "")
-                .replace("\u0007", "");
+        return new AnsiStreamSanitizer().acceptText(raw);
     }
 }

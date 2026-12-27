@@ -12,7 +12,6 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
-import java.util.regex.Pattern;
 
 /**
  * Drives an HPE iLO 5 SSH VSP ({@code COM1} / {@code ttyS0}) stream exclusively for the
@@ -54,10 +53,6 @@ public class VspAutomation {
             "enter passphrase for disk",
             "enter passphrase for /",
             "passphrase for disk"
-    );
-
-    private static final Pattern ANSI_ESCAPE = Pattern.compile(
-            "\u001B\\[[0-9;?]*[ -/]*[@-~]|\u001B\\][^\u0007]*\u0007|\u001B[=()><]"
     );
 
     private final String unlockPromptPattern;
@@ -620,10 +615,7 @@ public class VspAutomation {
     }
 
     public static String stripAnsi(String text) {
-        if (text == null || text.isEmpty()) {
-            return "";
-        }
-        return ANSI_ESCAPE.matcher(text).replaceAll("");
+        return AnsiStreamSanitizer.stripEscapeSequences(text);
     }
 
     private static String redactPassphrase(String text, String passphrase) {
