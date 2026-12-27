@@ -152,13 +152,19 @@ vsp attached & quiet for 2.2s
    │                             send Ctrl+U + passphrase if user clicked Unlock, and poll NAS sshd.
 ```
 
-### D. Parallel NAS OS `sshd` Boot Confirmation
+### D. Post-Unlock Boot Confirmation & Default Ubuntu Early-Boot `/run/nologin` Window
 
-After sending the initial OS LUKS passphrase, `VspAutomation` watches **two channels in parallel**:
-1. **Serial `COM1` (`vsp`)** for `login:` (`agetty` ready).
-2. **In-band NAS OS SSH probe** (`NasSshSession.probeSshBanner` on `<nas-host>:22` every `2.5s`).
+On a **default Ubuntu Server install** on a 4-NIC HPE ProLiant MicroServer Gen10 Plus (`eno1` plugged in, `eno2`–`eno4` unplugged), Subiquity's `/etc/netplan/00-installer-config.yaml` enables DHCP on all 4 interfaces without `optional: true`:
+- ~30 seconds after `dm_crypt-0` unlocks, systemd's **`ssh.socket`** opens TCP port `22` (`SSH-2.0-OpenSSH_10.2p1`).
+- However, **`systemd-networkd-wait-online.service`** waits its full 2-minute timeout (`~2min 153ms`) for the unplugged NICs before `systemd-user-sessions.service` removes **`/run/nologin`** and starts `nas login:` (`getty@tty1` + `serial-getty@ttyS0`).
+- During that ~90-second `/run/nologin` gap, TCP port `22` prints an `SSH-2.0` banner, **but PAM (`pam_nologin.so`) rejects non-root `administrator` logins with `Auth fail`** (`"System is booting up. Unprivileged users are not permitted to log in yet."`).
 
-Whichever responds first confirms that `dm_crypt-0` unlocked and Ubuntu booted, detaches VSP cleanly, turns **Step 3 Green (`OS BOOT UNLOCKED`, contra-action `Shutdown System`)**, and turns **Step 4 Yellow (`OS BOOTED · SSH READY`)**.
+To handle a stock default Ubuntu install seamlessly across Stage 3 → Stage 4:
+1. **Serial `COM1` (`vsp`) primary readiness** ([`VspAutomation.java`](iloCore/src/main/java/com/earthtoernie/ilo/ssh/VspAutomation.java)): While `ttyS0` is actively streaming `[  OK  ]` systemd lines, `VspAutomation` keeps VSP attached until `serial-getty@ttyS0.service` prints **`login:`** (which has `After=systemd-user-sessions.service`, guaranteeing `/run/nologin` is already cleared).
+2. **Verified SSH readiness fallback** ([`NasManagerService.java`](iloCore/src/main/java/com/earthtoernie/ilo/NasManagerService.java)): Once `COM1` has been quiet for `8s`, `isNasOsSshReady(...)` verifies actual SSH authentication (not just the raw `ssh.socket` TCP banner) when NAS SSH credentials are available—preventing premature VSP detach while `/run/nologin` is still active.
+3. **Banner-aware Stage 4 retry & shared-password fallback** ([`SshSessionFactory.java`](iloCore/src/main/java/com/earthtoernie/ilo/ssh/SshSessionFactory.java), [`NasSshSession.java`](iloCore/src/main/java/com/earthtoernie/ilo/ssh/NasSshSession.java), [`MainWindowController.java`](nasGui/src/main/java/com/earthtoernie/nas/gui/controller/MainWindowController.java), [`NasCredentials.java`](iloCore/src/main/java/com/earthtoernie/ilo/secrets/NasCredentials.java)):
+   - `SshSessionFactory` captures OpenSSH `/run/nologin` banners and `NasSshSession.connectInteractive(...)` retries cleanly for up to `135s` if **`SSH Login`** is clicked while Ubuntu is still finishing boot.
+   - `NasCredentials.effectiveNasPassword(...)` automatically falls back to the stored Keyring `ILO_PASSWORD` when a separate `NAS_SSH_PASSWORD` has not been configured yet.
 
 ---
 

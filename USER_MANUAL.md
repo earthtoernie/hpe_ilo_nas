@@ -62,7 +62,18 @@ Instead of driving everything blindly through SSH `expect` scripts, the app pair
 
 ---
 
-## 2. One-Time Manual Setup Steps (and How to Verify Each)
+## 2. Starting from a Default Ubuntu Server Install: One-Time Setup & Built-In Safeguards
+
+Assuming you installed **default Ubuntu Server LTS** on the HPE ProLiant MicroServer Gen10 Plus with the installer's built-in **LVM + LUKS full-disk encryption** enabled, here is what Ubuntu configures out of the box—and what we layer on top:
+
+| Default Ubuntu Server Behavior | Impact on Headless HPE ProLiant NAS | How It Is Handled |
+| --- | --- | --- |
+| Primary OS SSD encrypted in `/etc/crypttab` (`dm_crypt-0`), unlocked in `dracut` / `initramfs` by `systemd-cryptsetup` | Prompts `Please enter passphrase for disk ... (press TAB for no echo)` before `/` mounts or `sshd` exists | Unlocked out-of-band via **Stage 3 (`iLO 5 SSH vsp`)** |
+| `/etc/default/grub` ships with `GRUB_CMDLINE_LINUX=""` and `#GRUB_TERMINAL=console` | UEFI BIOS mirrors GRUB to `vsp`, **but `COM1` (`ttyS0`) goes silent once Linux calls `ExitBootServices()`** | **One-time Step A below**: set `GRUB_CMDLINE_LINUX="console=tty0 console=ttyS0,115200n8"` + enable `serial-getty@ttyS0.service` |
+| HPE iLO 5 ships with `oemHPE_vsp_log_enable=no` and `ssh-rsa`-only `mpSSH_0.2.1` | Serial ring-buffer history (`vsp log`) is off; modern SSH clients reject `ssh-rsa` by default | **One-time Step B below** (`oemHPE_vsp_log_enable=yes`) + built-in `ssh-rsa` & password fallback in `SshSessionFactory.java` |
+| Default `/etc/netplan/00-installer-config.yaml` enables DHCP on all 4 NICs (`eno1` plugged in, `eno2–4` unplugged) while `ssh.socket` binds TCP 22 early | TCP 22 opens ~30s after LUKS unlock, **~90s before** `systemd-networkd-wait-online.service` clears `/run/nologin` and starts `nas login:` | **Handled automatically in code** (**Step C below**), with an optional `optional: true` Netplan tweak for 15s boots |
+
+---
 
 ### Step A — Enable Simultaneous Display (`tty0`) + Serial (`ttyS0`) in GRUB on the NAS Host
 
@@ -188,7 +199,37 @@ During live hardware setup on your `ProLiant MicroServer Gen10 Plus` (`iLO 5 v3.
 
 ---
 
-### Step C — Verify Your Ubuntu Desktop Workstation
+### Step C — Default Ubuntu 4-NIC Boot & the Early-Boot `/run/nologin` Window
+
+On a **default Ubuntu Server install** on a 4-port HPE ProLiant MicroServer Gen10 Plus (`eno1` connected to LAN, `eno2`–`eno4` unplugged), two stock Ubuntu behaviors interact right after Stage 3 unlocks `dm_crypt-0`:
+
+1. **Early `ssh.socket` binding**: Ubuntu uses systemd socket activation (`ssh.socket`) to open TCP port `22` (`SSH-2.0-OpenSSH_10.2p1`) ~30 seconds after LUKS unlock (`sockets.target`).
+2. **2-minute `systemd-networkd-wait-online` hold on `/run/nologin`**: Because the Ubuntu installer writes all 4 NICs into `/etc/netplan/00-installer-config.yaml` without `optional: true`, `systemd-networkd-wait-online.service` waits its full 2-minute timeout (`~2min 153ms`) for the unplugged ports (`eno2`–`eno4`) before `systemd-user-sessions.service` deletes **`/run/nologin`** and starts `nas login:` (`getty@tty1.service` and `serial-getty@ttyS0.service`).
+3. **Effect during that ~90s window**: Even though `nas.localdomain:22` is reachable over TCP, PAM (`pam_nologin.so`) rejects non-root `administrator` logins with `Auth fail` (`"System is booting up. Unprivileged users are not permitted to log in yet."`).
+
+#### How the App Handles a Stock Default Ubuntu Install Automatically
+
+No host changes are required for the app to work cleanly through this window:
+- **VSP waits for true login readiness** (`VspAutomation.java`, `NasManagerService.java`): Instead of detaching VSP as soon as a raw TCP `SSH-2.0` banner appears on port `22`, VSP keeps streaming `[  OK  ]` systemd progress until **`nas login:`** appears on `ttyS0` (or, if `COM1` is quiet, an authenticated SSH check every `8s` actually succeeds). Step 3 turns **Green** and Step 4 turns **Yellow (`OS BOOTED · SSH READY`)** only when `/run/nologin` has cleared.
+- **Stage 4 `SSH Login` retries through `/run/nologin`** (`SshSessionFactory.java`, `NasSshSession.java`, `MainWindowController.java`): `SshSessionFactory` captures OpenSSH's `/run/nologin` auth banner, and `NasSshSession.connectInteractive(...)` (configured with a `135s` boot-wait window in `MainWindowController`) displays `"NAS sshd is up — waiting for Ubuntu boot to clear /run/nologin..."` and retries every `3s` until login succeeds.
+
+#### Optional Speedup on the NAS Host (Cut Post-LUKS Boot from ~2m05s to ~15s)
+
+If you want Ubuntu to skip waiting 2 minutes for unplugged NICs (`eno2`–`eno4`), mark unused interfaces `optional: true` in `/etc/netplan/00-installer-config.yaml` on `administrator@nas.localdomain`:
+
+```bash
+# Inspect which NICs are plugged in vs. down, and check current boot wait time:
+networkctl list
+systemd-analyze blame | head -n 5
+
+# Edit /etc/netplan/00-installer-config.yaml and add 'optional: true' under unused NICs (eno2, eno3, eno4):
+sudo nano /etc/netplan/00-installer-config.yaml
+sudo netplan apply
+```
+
+---
+
+### Step D — Verify Your Ubuntu Desktop Workstation
 
 From the project root (`hpe_ilo_nas/`), run the automated build and test suite:
 
@@ -232,9 +273,13 @@ Open **`Secrets → Manage Connection & Secrets...`** from the top menu bar (or 
    - **Boot Prompt Patterns**: Leave blank to use the built-in defaults shown in grey (`Default: Please enter passphrase for disk` and `Default: login:`), or enter a custom match string and click **`Reset to Defaults`** anytime to restore the defaults.
 
 4. **Section 4 — Post-Boot NAS OS SSH Login (Administrator Shell & Secondary Disks)**
-   - **NAS OS Host / IP**: Your booted Ubuntu NAS IP or hostname on the LAN (e.g. `192.168.1.60` or `nas.localdomain` — **separate** from the iLO BMC IP `192.168.1.10`).
+   - **NAS OS Host / IP**: Defaults to `nas.localdomain` (your booted Ubuntu NAS IP/hostname on the LAN, e.g. `192.168.1.20` — **separate** from the iLO BMC IP `192.168.1.10`).
    - **Administrator Username**: Defaults to `administrator`.
    - **NAS OS SSH Authentication Method**: Select `SSH Password` (and enter the Linux `administrator` password) or any SSH key / `ssh-agent` option.
+   - **Automatic Shared-Password Fallback (`NasCredentials.java`)**:
+     - If you have not saved a separate Section 4 `NAS_SSH_PASSWORD` in Keyring yet (or if *"Use same password as iLO"* is checked), Stage 4 **`SSH Login`** **automatically falls back to your stored Keyring `ILO_PASSWORD`**.
+     - Similarly, Stage 2/3 iLO SSH VSP falls back to `ILO_PASSWORD` whenever no separate iLO SSH password is set or when an `ssh-agent` key is not accepted by iLO 5 (`SshSessionFactory.java`).
+     - Saving a distinct password in Section 4 (`NAS_SSH_PASSWORD`) immediately overrides the fallback for `administrator@nas.localdomain`.
    - *(Once the NAS OS is booted, click **`Test NAS OS SSH`** to verify login.)*
 
 5. Click **`Save & Close`**.
@@ -267,14 +312,14 @@ At the top of the main window, the 4 pipeline cards progress from left to right,
    - As soon as Linux `dracut` prints `Please enter passphrase for disk Samsung_SSD_870 (dm_crypt-0):` (or `unlock disk dm_crypt-0:`), Step 3 lights up **Yellow (`PROMPTED: OS LUKS`)**.
    - Press **`Unlock Boot LUKS`**:
      - The app sends `Ctrl+U` + your initial OS LUKS passphrase (redacted from logs/console) into the open VSP stream.
-     - It watches both `COM1` (for `login:`) and your NAS OS SSH port (`SSH-2.0` banner) in parallel, then detaches VSP atomically (`ESC (`).
+     - It watches `COM1` for `login:` (and verifies NAS OS SSH login readiness once `COM1` is quiet so it does not detach prematurely during Ubuntu's early-boot `/run/nologin` window), then detaches VSP atomically (`ESC (`).
    - Step 3 turns **Green (`OS BOOT UNLOCKED`)**, and its button becomes the contra-action: **`Shutdown System`**.
    - *(Tip: If you ever prefer a single unattended click from cold off through OS boot unlock, click **`Auto Start & Unlock (1-Click)`** under Quick Tools in the left sidebar.)*
 
 4. **Step 4 (`4 · NAS OS SSH (ADMIN)`)**:
-   - Once the OS boot drive is unlocked, Step 4 turns **Yellow (`OS BOOTED · SSH READY`)**.
+   - Once the OS boot drive is unlocked and Ubuntu login readiness is reached, Step 4 turns **Yellow (`OS BOOTED · SSH READY`)**.
    - Press **`SSH Login`**:
-     - The app logs into `administrator@<nas-host>` (retrying automatically for up to 14 seconds if `sshd` is still finishing startup) and switches to the **`NAS OS SSH Terminal (Administrator / Post-Boot)`** tab.
+     - The app logs into `administrator@<nas-host>` (falling back automatically to your stored Keyring password if no separate NAS SSH password was set, and retrying automatically for up to 135 seconds if `sshd` or Ubuntu `/run/nologin` is still finishing startup) and switches to the **`NAS OS SSH Terminal (Administrator / Post-Boot)`** tab.
      - Step 4 turns **Green (`NAS SSH CONNECTED`)** (contra-action: **`Disconnect SSH`**).
    - Inside the **`NAS OS SSH Terminal`** tab:
      - Run normal commands (`Up` / `Down` arrows cycle command history; **`Ctrl+C`** sends SIGINT).
