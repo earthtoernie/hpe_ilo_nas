@@ -12,12 +12,17 @@ It replaces the original `expect` bash scripts (moved to [`archive/`](archive/))
 
 ```text
 hpe_ilo_nas/
-├── buildSrc/        # Shared Gradle convention plugins (Java 25 toolchain, JUnit 6, Logback)
-├── iloCore/         # Core backend module (RedfishClient, VspSession/VspAutomation, LibSecretStore, ConfigStore)
-├── nasGui/          # JavaFX 25 UI module (FXML, CSS, ViewFactory, MainWindowController)
-├── application/     # Runnable application launcher (MainNasGui)
-└── archive/         # Original bash/expect scripts
+├── gradle/
+│   └── libs.versions.toml   # Centralized Gradle Version Catalog
+├── build-logic/             # Included build with convention plugins (nas.java-common, nas.java-library, nas.javafx)
+├── iloCore/                 # Core backend module (RedfishClient, VspSession/VspAutomation, LibSecretStore, ConfigStore)
+├── nasGui/                  # JavaFX 25 UI module (FXML, CSS, ViewFactory, MainWindowController)
+├── application/             # Runnable application launcher (MainNasGui)
+├── archive/                 # Original bash/expect scripts
+└── GRADLE_UPGRADE.md        # Guide explaining the buildSrc -> Gradle 9 build-logic migration & why
 ```
+
+> **Gradle Build Modernization Note:** This repository was first committed with a traditional `buildSrc/` setup (matching `archive/usb_exemplary`) and then upgraded in the next commit to modern Gradle 9 (`build-logic/`, `libs.versions.toml`, centralized repositories, type-safe project accessors, and Configuration Cache). See **[GRADLE_UPGRADE.md](GRADLE_UPGRADE.md)** for a side-by-side comparison and rationale.
 
 ## Running the App
 
@@ -30,3 +35,8 @@ hpe_ilo_nas/
 ```bash
 ./gradlew test
 ```
+
+## Configuration & Secrets
+
+- Non-secret preferences (iLO host, username, SSH auth choice, VSP patterns) are stored in `~/.config/hpe-ilo-nas/config.properties`.
+- Saved credentials (iLO password and optional `dm_crypt` passphrase) are stored in **Ubuntu GNOME Keyring** under schema `com.earthtoernie.hpeilonas` (viewable/manageable in Ubuntu's *Passwords and Keys* / Seahorse app, or cleared from the **Keyring** menu).

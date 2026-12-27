@@ -7,9 +7,9 @@ build/
 iloCore/build/
 nasGui/build/
 application/build/
-buildSrc/build/
-buildSrc/.gradle/
-buildSrc/.kotlin/
+build-logic/build/
+build-logic/.gradle/
+build-logic/.kotlin/
 archive/usb_exemplary/
 *.log
 *.iml

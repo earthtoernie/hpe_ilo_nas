@@ -1,8 +1,8 @@
 plugins {
-    id("myproject.java-library-conventions")
+    id("nas.java-library")
 }
 
 dependencies {
-    implementation("com.fasterxml.jackson.core:jackson-databind:2.19.0")
-    implementation("com.github.mwiede:jsch:0.2.25")
+    implementation(libs.jackson.databind)
+    implementation(libs.jsch)
 }
