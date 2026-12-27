@@ -14,6 +14,7 @@ import com.earthtoernie.ilo.secrets.SecretStore;
 import com.earthtoernie.ilo.secrets.StoredSecretStatus;
 import com.earthtoernie.ilo.ssh.VspListener;
 import com.earthtoernie.nas.gui.view.ViewFactory;
+import com.earthtoernie.nas.runner.model.RemoteScriptDescriptor;
 import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
 import javafx.application.Platform;
@@ -31,6 +32,8 @@ import javafx.scene.control.ButtonType;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.Dialog;
 import javafx.scene.control.Label;
+import javafx.scene.control.Menu;
+import javafx.scene.control.MenuItem;
 import javafx.scene.control.PasswordField;
 import javafx.scene.control.ProgressBar;
 import javafx.scene.control.Tab;
@@ -148,9 +151,11 @@ public class MainWindowController extends BaseController implements Initializabl
     @FXML private Label summaryVaultCountLabel;
     @FXML private Button manageSecretsButton;
     @FXML private Button inspectVaultButton;
+    @FXML private Button openScriptRunnerButton;
     @FXML private Button autoStartAllButton;
     @FXML private Button probeButton;
     @FXML private Button testSshButton;
+    @FXML private Menu discoveredScriptsSubMenu;
 
     // Center Tabs
     @FXML private TabPane mainTabPane;
@@ -1359,6 +1364,47 @@ public class MainWindowController extends BaseController implements Initializabl
     @FXML
     void openQuickTipsAction(ActionEvent event) {
         getViewFactory().showQuickTipsWindow(currentConfig, currentCredentials);
+    }
+
+    @FXML
+    void openScriptRunnerAction(ActionEvent event) {
+        getViewFactory().getScriptRunnerWindow().setOnScriptsUpdatedCallback(this::rebuildDiscoveredScriptsMenu);
+        getViewFactory().showScriptRunnerWindow(currentConfig, currentCredentials, fallbackRedfishHostName());
+    }
+
+    @FXML
+    void refreshHostScriptsMenuAction(ActionEvent event) {
+        getViewFactory().getScriptRunnerWindow().setOnScriptsUpdatedCallback(this::rebuildDiscoveredScriptsMenu);
+        getViewFactory().getScriptRunnerWindow().refreshScriptsInBackground(
+                getViewFactory().getPrimaryStage(),
+                currentConfig,
+                currentCredentials,
+                fallbackRedfishHostName()
+        );
+    }
+
+    private void rebuildDiscoveredScriptsMenu(List<RemoteScriptDescriptor> scripts) {
+        if (discoveredScriptsSubMenu == null) {
+            return;
+        }
+        discoveredScriptsSubMenu.getItems().clear();
+        if (scripts == null || scripts.isEmpty()) {
+            MenuItem none = new MenuItem("(No @NAS-SCRIPT-META scripts found in ~/scripts)");
+            none.setDisable(true);
+            discoveredScriptsSubMenu.getItems().add(none);
+            return;
+        }
+        for (RemoteScriptDescriptor script : scripts) {
+            MenuItem item = new MenuItem("[" + script.category().getCode() + "] " + script.name());
+            item.setOnAction(e -> getViewFactory().getScriptRunnerWindow().triggerScriptExecution(
+                    getViewFactory().getPrimaryStage(),
+                    currentConfig,
+                    currentCredentials,
+                    fallbackRedfishHostName(),
+                    script
+            ));
+            discoveredScriptsSubMenu.getItems().add(item);
+        }
     }
 
     @FXML

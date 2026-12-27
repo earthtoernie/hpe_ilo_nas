@@ -589,6 +589,14 @@ public class NasManagerService implements AutoCloseable {
         );
     }
 
+    public SshConnectionConfig buildNasSshConnectionConfig(
+            NasConfig config,
+            NasCredentials credentials,
+            String fallbackRedfishHostName
+    ) {
+        return buildNasOsSshConfig(config, credentials, fallbackRedfishHostName);
+    }
+
     private static SshConnectionConfig buildNasOsSshConfig(
             NasConfig config,
             NasCredentials credentials,

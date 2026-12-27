@@ -6,6 +6,7 @@ import com.earthtoernie.ilo.secrets.NasCredentials;
 import com.earthtoernie.nas.gui.controller.BaseController;
 import com.earthtoernie.nas.gui.controller.MainWindowController;
 import com.earthtoernie.nas.gui.controller.SecretsWindowController;
+import com.earthtoernie.nas.gui.runner.ScriptRunnerWindow;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
@@ -27,10 +28,16 @@ public class ViewFactory {
     private Stage secretsStage;
     private SecretsWindowController secretsController;
     private final QuickTipsWindow quickTipsWindow = new QuickTipsWindow();
+    private final ScriptRunnerWindow scriptRunnerWindow;
 
     public ViewFactory(NasManagerService nasManagerService, Stage primaryStage) {
         this.nasManagerService = nasManagerService;
         this.primaryStage = primaryStage;
+        this.scriptRunnerWindow = new ScriptRunnerWindow(nasManagerService);
+    }
+
+    public ScriptRunnerWindow getScriptRunnerWindow() {
+        return scriptRunnerWindow;
     }
 
     public Stage getPrimaryStage() {
@@ -96,6 +103,14 @@ public class ViewFactory {
         quickTipsWindow.show(primaryStage, currentConfig, currentCredentials);
     }
 
+    public void showScriptRunnerWindow(
+            NasConfig currentConfig,
+            NasCredentials currentCredentials,
+            String fallbackHost
+    ) {
+        scriptRunnerWindow.show(primaryStage, currentConfig, currentCredentials, fallbackHost);
+    }
+
     private void initializePrimaryStage(BaseController controller, String title) {
         Parent root = loadRoot(controller);
         Scene scene = createStyledScene(root, 1280, 840);
@@ -106,6 +121,7 @@ public class ViewFactory {
         primaryStage.setScene(scene);
         primaryStage.setOnCloseRequest(event -> {
             quickTipsWindow.closeIfOpen();
+            scriptRunnerWindow.closeIfOpen();
             if (secretsStage != null) {
                 secretsStage.close();
             }
@@ -132,7 +148,7 @@ public class ViewFactory {
     }
 
     private static Scene createStyledScene(Parent root, double width, double height) {
-        Scene scene = new Scene(root, width, height);
+        Scene scene = ToastManager.createSceneWithToasts(root, width, height);
         URL cssUrl = ViewFactory.class.getResource("/css/nas-manager.css");
         if (cssUrl != null) {
             scene.getStylesheets().add(cssUrl.toExternalForm());

@@ -5,4 +5,5 @@ plugins {
 
 dependencies {
     implementation(projects.iloCore)
+    implementation(projects.scriptRunner)
 }

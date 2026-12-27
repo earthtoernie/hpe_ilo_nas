@@ -17,5 +17,6 @@ enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
 
 rootProject.name = "hpe-ilo-nas"
 include("iloCore")
+include("scriptRunner")
 include("nasGui")
 include("application")

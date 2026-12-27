@@ -73,6 +73,22 @@
                             <MenuItem mnemonicParsing="false" onAction="#clearSavedSecretsAction" text="Clear All Saved Secrets..."/>
                         </items>
                     </Menu>
+                    <Menu mnemonicParsing="false" text="Scripts">
+                        <items>
+                            <MenuItem mnemonicParsing="false" onAction="#openScriptRunnerAction" text="Open NAS Script Runner...">
+                                <accelerator>
+                                    <KeyCodeCombination alt="UP" control="UP" meta="UP" shift="UP" shortcut="DOWN" code="R"/>
+                                </accelerator>
+                            </MenuItem>
+                            <MenuItem mnemonicParsing="false" onAction="#refreshHostScriptsMenuAction" text="Refresh Discovered Host Scripts"/>
+                            <SeparatorMenuItem/>
+                            <Menu fx:id="discoveredScriptsSubMenu" mnemonicParsing="false" text="Quick Run Host Script">
+                                <items>
+                                    <MenuItem disable="true" mnemonicParsing="false" text="(Open Script Runner or Refresh while NAS is online)"/>
+                                </items>
+                            </Menu>
+                        </items>
+                    </Menu>
                     <Menu mnemonicParsing="false" text="Help">
                         <items>
                             <MenuItem mnemonicParsing="false" onAction="#openQuickTipsAction" text="Quick SSH &amp; Redfish REST Tips...">
@@ -270,6 +286,9 @@
                     <Separator/>
 
                     <Label styleClass="section-header" text="QUICK TOOLS"/>
+                    <Button fx:id="openScriptRunnerButton" maxWidth="Infinity" mnemonicParsing="false"
+                            onAction="#openScriptRunnerAction" styleClass="primary-action-button"
+                            text="NAS Script Runner (Drives &amp; Rsync)..."/>
                     <Button fx:id="autoStartAllButton" maxWidth="Infinity" mnemonicParsing="false"
                             onAction="#startAndUnlockAction" styleClass="secondary-action-button"
                             text="Auto Start &amp; Unlock (1-Click)"/>
