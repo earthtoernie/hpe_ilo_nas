@@ -97,6 +97,24 @@
                             <MenuItem mnemonicParsing="false" onAction="#openScriptDescribeAction" text="Describe Filename / Token Decoder..."/>
                         </items>
                     </Menu>
+                    <Menu mnemonicParsing="false" text="Local Scripts">
+                        <items>
+                            <MenuItem mnemonicParsing="false" onAction="#copyLocalMountStuffAction" text="Copy: Mount 'stuff' (/mnt/stuff)"/>
+                            <MenuItem mnemonicParsing="false" onAction="#copyLocalUnmountStuffAction" text="Copy: Unmount 'stuff' (/mnt/stuff)"/>
+                            <SeparatorMenuItem/>
+                            <MenuItem mnemonicParsing="false" onAction="#copyLocalMountUbuntuStuffAction" text="Copy: Mount 'ubuntu_stuff' (/mnt/ubuntu_stuff)"/>
+                            <MenuItem mnemonicParsing="false" onAction="#copyLocalUnmountUbuntuStuffAction" text="Copy: Unmount 'ubuntu_stuff' (/mnt/ubuntu_stuff)"/>
+                            <MenuItem mnemonicParsing="false" onAction="#copyLocalMountWindowsBackupAction" text="Copy: Mount 'windows_backup' (/mnt/windows_backup)"/>
+                            <MenuItem mnemonicParsing="false" onAction="#copyLocalUnmountWindowsBackupAction" text="Copy: Unmount 'windows_backup' (/mnt/windows_backup)"/>
+                            <MenuItem mnemonicParsing="false" onAction="#copyLocalMountMoreStuffAction" text="Copy: Mount 'more_stuff' (/mnt/more_stuff)"/>
+                            <MenuItem mnemonicParsing="false" onAction="#copyLocalUnmountMoreStuffAction" text="Copy: Unmount 'more_stuff' (/mnt/more_stuff)"/>
+                            <SeparatorMenuItem/>
+                            <MenuItem mnemonicParsing="false" onAction="#copyLocalMountScriptPathAction" text="Copy Script Cmd: 60_local_isadmin__mount-smb-stuff.sh"/>
+                            <MenuItem mnemonicParsing="false" onAction="#copyLocalUnmountScriptPathAction" text="Copy Script Cmd: 65_local_isadmin__unmount-smb-stuff.sh"/>
+                            <SeparatorMenuItem/>
+                            <MenuItem mnemonicParsing="false" onAction="#copyLocalSmbCredsSetupAction" text="Copy: One-Time ~/.smbcreds Setup Template"/>
+                        </items>
+                    </Menu>
                     <Menu mnemonicParsing="false" text="Help">
                         <items>
                             <MenuItem mnemonicParsing="false" onAction="#openQuickTipsAction" text="Quick SSH &amp; Redfish REST Tips...">

@@ -13,6 +13,7 @@ import com.earthtoernie.ilo.secrets.SecretKey;
 import com.earthtoernie.ilo.secrets.SecretStore;
 import com.earthtoernie.ilo.secrets.StoredSecretStatus;
 import com.earthtoernie.ilo.ssh.VspListener;
+import com.earthtoernie.nas.gui.view.ToastManager;
 import com.earthtoernie.nas.gui.view.ViewFactory;
 import com.earthtoernie.nas.runner.model.RemoteScriptDescriptor;
 import javafx.animation.KeyFrame;
@@ -43,6 +44,8 @@ import javafx.scene.control.TableView;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
 import javafx.scene.control.ToggleButton;
+import javafx.scene.input.Clipboard;
+import javafx.scene.input.ClipboardContent;
 import javafx.scene.input.KeyCode;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -1365,6 +1368,102 @@ public class MainWindowController extends BaseController implements Initializabl
     @FXML
     void openQuickTipsAction(ActionEvent event) {
         getViewFactory().showQuickTipsWindow(currentConfig, currentCredentials);
+    }
+
+    // --- Local PC Scripts Menu (Copy to Clipboard + Toast) ---
+
+    @FXML
+    void copyLocalMountStuffAction(ActionEvent event) {
+        copyLocalSmbMountCommand("stuff");
+    }
+
+    @FXML
+    void copyLocalUnmountStuffAction(ActionEvent event) {
+        copyLocalSmbUnmountCommand("stuff");
+    }
+
+    @FXML
+    void copyLocalMountUbuntuStuffAction(ActionEvent event) {
+        copyLocalSmbMountCommand("ubuntu_stuff");
+    }
+
+    @FXML
+    void copyLocalUnmountUbuntuStuffAction(ActionEvent event) {
+        copyLocalSmbUnmountCommand("ubuntu_stuff");
+    }
+
+    @FXML
+    void copyLocalMountWindowsBackupAction(ActionEvent event) {
+        copyLocalSmbMountCommand("windows_backup");
+    }
+
+    @FXML
+    void copyLocalUnmountWindowsBackupAction(ActionEvent event) {
+        copyLocalSmbUnmountCommand("windows_backup");
+    }
+
+    @FXML
+    void copyLocalMountMoreStuffAction(ActionEvent event) {
+        copyLocalSmbMountCommand("more_stuff");
+    }
+
+    @FXML
+    void copyLocalUnmountMoreStuffAction(ActionEvent event) {
+        copyLocalSmbUnmountCommand("more_stuff");
+    }
+
+    @FXML
+    void copyLocalMountScriptPathAction(ActionEvent event) {
+        String cmd = "./internal/scripts/desktop-client/universal/60_local_isadmin__mount-smb-stuff.sh";
+        copyCommandWithToast(ToastManager.Variant.UNLOCK_SUCCESS,
+                "Copied Local Mount Script — Run in Desktop Terminal", cmd);
+    }
+
+    @FXML
+    void copyLocalUnmountScriptPathAction(ActionEvent event) {
+        String cmd = "./internal/scripts/desktop-client/universal/65_local_isadmin__unmount-smb-stuff.sh";
+        copyCommandWithToast(ToastManager.Variant.LOCK_SUCCESS,
+                "Copied Local Unmount Script — Run in Desktop Terminal", cmd);
+    }
+
+    @FXML
+    void copyLocalSmbCredsSetupAction(ActionEvent event) {
+        String home = System.getProperty("user.home", "/home/<desktop-user>");
+        String cmd = "printf 'username=nasuser\\npassword=YOUR_NASUSER_PASSWORD\\n' > "
+                + home + "/.smbcreds && chmod 600 " + home + "/.smbcreds";
+        copyCommandWithToast(ToastManager.Variant.INFO,
+                "Copied ~/.smbcreds Template — Edit Password & Run Locally", cmd);
+    }
+
+    private void copyLocalSmbMountCommand(String shareName) {
+        String nasHost = currentCredentials.effectiveNasHost(currentConfig, fallbackRedfishHostName());
+        if (nasHost.isBlank()) {
+            nasHost = "nas.localdomain";
+        }
+        String localUser = System.getProperty("user.name", "desktopuser");
+        String localHome = System.getProperty("user.home", "/home/" + localUser);
+        String mountDir = "/mnt/" + shareName;
+        String cmd = "sudo mkdir -p " + mountDir
+                + " && sudo mount -t cifs //" + nasHost + "/" + shareName + " " + mountDir
+                + " -o credentials=" + localHome + "/.smbcreds,uid=" + localUser + ",gid=" + localUser
+                + ",vers=3.1.1,file_mode=0770,dir_mode=0770";
+        copyCommandWithToast(ToastManager.Variant.UNLOCK_SUCCESS,
+                "Copied Mount '" + shareName + "' — Paste in Local PC Terminal", cmd);
+    }
+
+    private void copyLocalSmbUnmountCommand(String shareName) {
+        String mountDir = "/mnt/" + shareName;
+        String cmd = "sudo umount " + mountDir;
+        copyCommandWithToast(ToastManager.Variant.LOCK_SUCCESS,
+                "Copied Unmount '" + shareName + "' — Paste in Local PC Terminal", cmd);
+    }
+
+    private void copyCommandWithToast(ToastManager.Variant variant, String title, String command) {
+        ClipboardContent cc = new ClipboardContent();
+        cc.putString(command);
+        Clipboard.getSystemClipboard().setContent(cc);
+        appendLog(title + ": " + command);
+        ToastManager.show(getViewFactory().getPrimaryStage(), variant, title, "Run locally:  " + command);
     }
 
     @FXML

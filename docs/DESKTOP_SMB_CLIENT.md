@@ -2,6 +2,8 @@
 
 Once `nas.localdomain` is booted and **`10_isadmin_hddkey1_hddsn1__unlock-nasdrive.sh`** has unlocked `/mnt/nasdrive` (via **`Scripts → Open NAS Script Runner...`**), your Ubuntu desktop workstation can mount the NAS Samba shares over `CIFS` (`SMB 3.1.1`).
 
+> **In-App Quick Copy + Toast:** In the main window's top menu bar, open **`Local Scripts`** and click any share (`Copy: Mount 'stuff' (/mnt/stuff)`, `Copy: Unmount 'stuff'`, or any of `ubuntu_stuff`, `windows_backup`, `more_stuff`). It copies the exact command to your clipboard and pops a **Toast** showing what to paste into your local PC terminal—without storing your local desktop's `sudo` password in the app.
+
 The desktop mount scripts you placed in the repository root have been archived and organized under **[internal/scripts/desktop-client/](../internal/scripts/desktop-client/)**:
 - **Original verbatim scripts**:
   - [`internal/scripts/desktop-client/original/mount-stuff.sh`](../internal/scripts/desktop-client/original/mount-stuff.sh)
