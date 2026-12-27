@@ -12,7 +12,7 @@ import java.util.Properties;
 
 /**
  * Loads and persists non-secret NAS manager settings in ~/.config/hpe-ilo-nas/config.properties.
- * Secrets are never written here; they belong in {@link com.earthtoernie.ilo.secrets.SecretStore}.
+ * Secrets and connection credentials belong in {@link com.earthtoernie.ilo.secrets.SecretStore}.
  */
 public class ConfigStore {
     private static final Logger log = LoggerFactory.getLogger(ConfigStore.class);
@@ -52,20 +52,32 @@ public class ConfigStore {
             return defaults;
         }
 
+        String rememberIloProp = props.getProperty("keyring.rememberIloCredentials",
+                props.getProperty("keyring.rememberIloPassword"));
+        String iloKeyPath = props.getProperty("ssh.privateKeyPath", defaults.sshPrivateKeyPath()).trim();
+
         return new NasConfig(
                 props.getProperty("ilo.host", defaults.iloHost()).trim(),
                 props.getProperty("ilo.username", defaults.iloUsername()).trim(),
                 parseInt(props.getProperty("ssh.port"), defaults.sshPort()),
                 parseBool(props.getProperty("tls.trustSelfSigned"), defaults.trustSelfSignedTls()),
                 parseAuthMethod(props.getProperty("ssh.authMethod"), defaults.sshAuthMethod()),
-                props.getProperty("ssh.privateKeyPath", defaults.sshPrivateKeyPath()).trim(),
+                iloKeyPath,
                 parseBool(props.getProperty("ssh.useSharedIloPassword"), defaults.useSharedIloPasswordForSsh()),
                 props.getProperty("vsp.unlockPrompt", defaults.unlockPromptPattern()),
                 props.getProperty("vsp.loginReady", defaults.loginReadyPattern()),
+                props.getProperty("nas.host", defaults.nasOsHost()).trim(),
+                props.getProperty("nas.username", defaults.nasOsUsername()).trim(),
+                parseInt(props.getProperty("nas.sshPort"), defaults.nasOsSshPort()),
+                parseAuthMethod(props.getProperty("nas.sshAuthMethod"), defaults.nasOsSshAuthMethod()),
+                props.getProperty("nas.privateKeyPath", iloKeyPath).trim(),
+                parseBool(props.getProperty("nas.useIloPassword"), defaults.useIloPasswordForNasSsh()),
                 parseBool(props.getProperty("ui.autoRefresh"), defaults.autoRefreshEnabled()),
                 Math.max(5, parseInt(props.getProperty("ui.autoRefreshSeconds"), defaults.autoRefreshIntervalSeconds())),
-                parseBool(props.getProperty("keyring.rememberIloPassword"), defaults.rememberIloPassword()),
-                parseBool(props.getProperty("keyring.rememberDmCryptPassphrase"), defaults.rememberDmCryptPassphrase())
+                parseBool(rememberIloProp, defaults.rememberIloCredentials()),
+                parseBool(props.getProperty("keyring.rememberSshCredentials"), defaults.rememberSshCredentials()),
+                parseBool(props.getProperty("keyring.rememberDmCryptPassphrase"), defaults.rememberDmCryptPassphrase()),
+                parseBool(props.getProperty("keyring.rememberNasSshCredentials"), defaults.rememberNasSshCredentials())
         );
     }
 
@@ -84,13 +96,21 @@ public class ConfigStore {
         props.setProperty("ssh.useSharedIloPassword", Boolean.toString(config.useSharedIloPasswordForSsh()));
         props.setProperty("vsp.unlockPrompt", nonNull(config.unlockPromptPattern()));
         props.setProperty("vsp.loginReady", nonNull(config.loginReadyPattern()));
+        props.setProperty("nas.host", nonNull(config.nasOsHost()));
+        props.setProperty("nas.username", nonNull(config.nasOsUsername()));
+        props.setProperty("nas.sshPort", Integer.toString(config.nasOsSshPort()));
+        props.setProperty("nas.sshAuthMethod", config.nasOsSshAuthMethod().name());
+        props.setProperty("nas.privateKeyPath", nonNull(config.nasOsPrivateKeyPath()));
+        props.setProperty("nas.useIloPassword", Boolean.toString(config.useIloPasswordForNasSsh()));
         props.setProperty("ui.autoRefresh", Boolean.toString(config.autoRefreshEnabled()));
         props.setProperty("ui.autoRefreshSeconds", Integer.toString(config.autoRefreshIntervalSeconds()));
-        props.setProperty("keyring.rememberIloPassword", Boolean.toString(config.rememberIloPassword()));
+        props.setProperty("keyring.rememberIloCredentials", Boolean.toString(config.rememberIloCredentials()));
+        props.setProperty("keyring.rememberSshCredentials", Boolean.toString(config.rememberSshCredentials()));
         props.setProperty("keyring.rememberDmCryptPassphrase", Boolean.toString(config.rememberDmCryptPassphrase()));
+        props.setProperty("keyring.rememberNasSshCredentials", Boolean.toString(config.rememberNasSshCredentials()));
 
         try (OutputStream out = Files.newOutputStream(configFile)) {
-            props.store(out, "HPE iLO NAS Manager Configuration (secrets stored in Ubuntu Keyring)");
+            props.store(out, "HPE iLO NAS Manager Configuration (credentials & secrets stored in Ubuntu Keyring)");
         }
     }
 

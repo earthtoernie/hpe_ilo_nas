@@ -6,36 +6,62 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
 
 /**
- * Pure-Java replacement for the legacy expect scripts.
- *
- * <p>Drives an HPE iLO SSH shell stream: detects {@code />hpiLO->}, optionally runs {@code power on},
- * attaches via {@code vsp}, streams sanitized boot console output to the UI, automatically answers
- * {@code unlock disk dm_crypt-0:} when seen, waits for {@code login:}, and detaches cleanly with
- * {@code ESC ) Enter}.</p>
+ * Pure-Java replacement for the legacy expect scripts, supporting both automatic
+ * one-shot disk unlock and two-stage interactive unlock (pausing in a yellow
+ * {@link UnlockState#PROMPTED_FOR_UNLOCK} state until the user clicks Unlock).
  */
 public class VspAutomation {
     private static final String ILO_PROMPT = "/>hpiLO->";
     private static final int MAX_WINDOW_CHARS = 8192;
     private static final int MAX_UNLOCK_ATTEMPTS = 3;
-    private static final Pattern ANSI_ESCAPE = Pattern.compile("\u001B\\[[0-9;?]*[ -/]*[@-~]|\u001B\\][^\u0007]*\u0007");
+    private static final long SILENT_PROMPT_PROBE_MS = 3500;
+    private static final Pattern ANSI_ESCAPE = Pattern.compile(
+            "\u001B\\[[0-9;?]*[ -/]*[@-~]|\u001B\\][^\u0007]*\u0007|\u001B[=()><]"
+    );
 
     private final String unlockPromptPattern;
     private final String loginReadyPattern;
     private final boolean powerOnViaSsh;
+    private final boolean pauseForUserUnlock;
+    private final boolean probeSilentPromptOnAttach;
     private final VspListener listener;
     private final AtomicBoolean cancelled;
 
+    private final LinkedBlockingQueue<StreamEvent> events = new LinkedBlockingQueue<>();
     private volatile OutputStream activeOut;
     private volatile boolean insideVsp;
+    private volatile boolean awaitingPassphraseAtPrompt;
+    private volatile String redactSecret = "";
+
+    private sealed interface StreamEvent {
+        record Chunk(String raw) implements StreamEvent {}
+        record SubmitPassphrase(String passphrase) implements StreamEvent {}
+        record ReadError(IOException error) implements StreamEvent {}
+        record Eof() implements StreamEvent {}
+    }
 
     public VspAutomation(
             String unlockPromptPattern,
             String loginReadyPattern,
             boolean powerOnViaSsh,
+            VspListener listener,
+            AtomicBoolean cancelled
+    ) {
+        this(unlockPromptPattern, loginReadyPattern, powerOnViaSsh, false, false, listener, cancelled);
+    }
+
+    public VspAutomation(
+            String unlockPromptPattern,
+            String loginReadyPattern,
+            boolean powerOnViaSsh,
+            boolean pauseForUserUnlock,
+            boolean probeSilentPromptOnAttach,
             VspListener listener,
             AtomicBoolean cancelled
     ) {
@@ -46,8 +72,25 @@ public class VspAutomation {
                 ? "login:"
                 : loginReadyPattern;
         this.powerOnViaSsh = powerOnViaSsh;
+        this.pauseForUserUnlock = pauseForUserUnlock;
+        this.probeSilentPromptOnAttach = probeSilentPromptOnAttach;
         this.listener = listener != null ? listener : VspListener.noop();
         this.cancelled = cancelled != null ? cancelled : new AtomicBoolean(false);
+    }
+
+    public boolean isAwaitingPassphraseAtPrompt() {
+        return awaitingPassphraseAtPrompt;
+    }
+
+    /**
+     * Delivers the {@code dm_crypt} passphrase into a live VSP session that is currently
+     * paused at {@link UnlockState#PROMPTED_FOR_UNLOCK} (or queues it for when the prompt arrives).
+     */
+    public void submitUnlockPassphrase(String passphrase) {
+        if (passphrase != null && !passphrase.isEmpty()) {
+            this.redactSecret = passphrase;
+            events.offer(new StreamEvent.SubmitPassphrase(passphrase));
+        }
     }
 
     /**
@@ -57,96 +100,200 @@ public class VspAutomation {
      */
     public boolean run(InputStream in, OutputStream out, String dmCryptPassphrase) throws IOException {
         this.activeOut = out;
+        String pendingPassphrase = pauseForUserUnlock ? null : dmCryptPassphrase;
+        if (dmCryptPassphrase != null && !dmCryptPassphrase.isEmpty()) {
+            this.redactSecret = dmCryptPassphrase;
+        }
+
         boolean powerCommandSent = !powerOnViaSsh;
         boolean vspCommandSent = false;
+        boolean silentProbeSent = false;
+        boolean hostPromptSeen = false;
+        long vspEnteredAtMs = 0L;
         int unlockAttempts = 0;
 
         StringBuilder rollingClean = new StringBuilder();
         int scanCursor = 0;
 
-        byte[] buf = new byte[1024];
         listener.onStateChanged(UnlockState.ATTACHING_VSP, "Waiting for iLO CLI prompt (/>hpiLO->)...");
 
-        while (!cancelled.get()) {
-            int read = in.read(buf);
-            if (read == -1) {
-                break;
+        Thread reader = Thread.ofVirtual().name("vsp-stream-reader").start(() -> {
+            byte[] buf = new byte[1024];
+            try {
+                while (!cancelled.get()) {
+                    int read = in.read(buf);
+                    if (read == -1) {
+                        events.offer(new StreamEvent.Eof());
+                        return;
+                    }
+                    if (read > 0) {
+                        events.offer(new StreamEvent.Chunk(new String(buf, 0, read, StandardCharsets.UTF_8)));
+                    }
+                }
+            } catch (IOException e) {
+                if (!cancelled.get()) {
+                    events.offer(new StreamEvent.ReadError(e));
+                }
             }
-            if (read == 0) {
-                continue;
-            }
+        });
 
-            String rawChunk = new String(buf, 0, read, StandardCharsets.UTF_8);
-            String cleanChunk = stripAnsi(rawChunk);
+        try {
+            while (!cancelled.get()) {
+                StreamEvent ev;
+                try {
+                    ev = events.poll(250, TimeUnit.MILLISECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
 
-            // Never echo the dm_crypt passphrase if the console ever mirrored anything
-            String displayChunk = redactPassphrase(cleanChunk, dmCryptPassphrase);
-            if (!displayChunk.isEmpty()) {
-                listener.onConsoleText(displayChunk);
-            }
-
-            rollingClean.append(cleanChunk);
-            if (rollingClean.length() > MAX_WINDOW_CHARS) {
-                int drop = rollingClean.length() - MAX_WINDOW_CHARS;
-                rollingClean.delete(0, drop);
-                scanCursor = Math.max(0, scanCursor - drop);
-            }
-
-            String unread = rollingClean.substring(scanCursor);
-
-            if (!vspCommandSent) {
-                int iloIdx = unread.indexOf(ILO_PROMPT);
-                if (iloIdx >= 0) {
-                    scanCursor += iloIdx + ILO_PROMPT.length();
-                    if (!powerCommandSent) {
-                        listener.onStateChanged(UnlockState.POWERING_ON, "Sending 'power on' at iLO prompt...");
-                        listener.onLog("iLO prompt detected — sending 'power on'");
-                        sendLine(out, "power on");
-                        powerCommandSent = true;
-                    } else {
-                        listener.onStateChanged(UnlockState.WAITING_UNLOCK_PROMPT, "Attaching to VSP console...");
-                        listener.onLog("iLO prompt detected — sending 'vsp'");
-                        sendLine(out, "vsp");
-                        vspCommandSent = true;
-                        insideVsp = true;
+                if (ev == null) {
+                    // Check if we attached to an already-booted silent VSP prompt and should send a single Enter
+                    // so the remote tty reprints 'unlock disk dm_crypt-0:' or 'login:'
+                    if (probeSilentPromptOnAttach && vspCommandSent && !hostPromptSeen && !silentProbeSent
+                            && vspEnteredAtMs > 0
+                            && (System.currentTimeMillis() - vspEnteredAtMs) >= SILENT_PROMPT_PROBE_MS) {
+                        silentProbeSent = true;
+                        listener.onLog("VSP quiet after attach — sending Enter to refresh current console prompt...");
+                        sendLine(out, "");
                     }
                     continue;
                 }
-            } else {
-                int unlockIdx = unread.indexOf(unlockPromptPattern);
-                if (unlockIdx >= 0) {
-                    scanCursor += unlockIdx + unlockPromptPattern.length();
-                    if (dmCryptPassphrase == null || dmCryptPassphrase.isEmpty()) {
-                        listener.onLog("Unlock prompt '" + unlockPromptPattern + "' detected, but no passphrase was provided.");
-                        listener.onStateChanged(UnlockState.FAILED, "Unlock prompt detected — enter dm_crypt passphrase");
-                        detachVsp(out);
-                        return false;
+
+                if (ev instanceof StreamEvent.Eof) {
+                    break;
+                }
+                if (ev instanceof StreamEvent.ReadError err) {
+                    throw err.error();
+                }
+
+                if (ev instanceof StreamEvent.SubmitPassphrase sub) {
+                    pendingPassphrase = sub.passphrase();
+                    if (awaitingPassphraseAtPrompt && insideVsp) {
+                        unlockAttempts++;
+                        if (unlockAttempts > MAX_UNLOCK_ATTEMPTS) {
+                            listener.onLog("Unlock prompt appeared more than " + MAX_UNLOCK_ATTEMPTS + " times — aborting.");
+                            listener.onStateChanged(UnlockState.FAILED, "Too many unlock attempts (check passphrase)");
+                            detachVsp(out);
+                            return false;
+                        }
+                        awaitingPassphraseAtPrompt = false;
+                        listener.onStateChanged(UnlockState.SENDING_PASSPHRASE,
+                                "Sending dm_crypt passphrase (attempt " + unlockAttempts + ")...");
+                        listener.onLog("Sending dm_crypt passphrase to waiting VSP prompt (attempt " + unlockAttempts + ")");
+                        sendLine(out, pendingPassphrase);
+                        if (pauseForUserUnlock) {
+                            // Clear after sending so a wrong password re-pauses instead of auto-looping
+                            pendingPassphrase = null;
+                        }
+                        listener.onStateChanged(UnlockState.WAITING_LOGIN,
+                                "Passphrase sent — waiting for '" + loginReadyPattern + "'...");
                     }
-                    unlockAttempts++;
-                    if (unlockAttempts > MAX_UNLOCK_ATTEMPTS) {
-                        listener.onLog("Unlock prompt appeared more than " + MAX_UNLOCK_ATTEMPTS + " times — aborting to prevent lockout.");
-                        listener.onStateChanged(UnlockState.FAILED, "Too many unlock attempts (check passphrase)");
-                        detachVsp(out);
-                        return false;
-                    }
-                    listener.onStateChanged(UnlockState.SENDING_PASSPHRASE, "Sending dm_crypt passphrase (attempt " + unlockAttempts + ")...");
-                    listener.onLog("Unlock prompt detected — sending dm_crypt passphrase (attempt " + unlockAttempts + ")");
-                    sendLine(out, dmCryptPassphrase);
-                    listener.onStateChanged(UnlockState.WAITING_LOGIN, "Passphrase sent — waiting for '" + loginReadyPattern + "'...");
                     continue;
                 }
 
-                int loginIdx = unread.indexOf(loginReadyPattern);
-                if (loginIdx >= 0) {
-                    scanCursor += loginIdx + loginReadyPattern.length();
-                    listener.onStateChanged(UnlockState.DETACHING_VSP, "Login prompt detected — detaching VSP...");
-                    listener.onLog("Login prompt '" + loginReadyPattern + "' detected — sending ESC ) to detach VSP");
-                    detachVsp(out);
-                    listener.onStateChanged(UnlockState.UNLOCKED, "NAS booted and reached login prompt.");
-                    listener.onLog("NAS unlock workflow completed successfully.");
-                    return true;
+                if (ev instanceof StreamEvent.Chunk chunk) {
+                    String cleanChunk = stripAnsi(chunk.raw());
+                    String displayChunk = redactPassphrase(cleanChunk, this.redactSecret);
+                    if (!displayChunk.isEmpty()) {
+                        listener.onConsoleText(displayChunk);
+                    }
+
+                    rollingClean.append(cleanChunk);
+                    if (rollingClean.length() > MAX_WINDOW_CHARS) {
+                        int drop = rollingClean.length() - MAX_WINDOW_CHARS;
+                        rollingClean.delete(0, drop);
+                        scanCursor = Math.max(0, scanCursor - drop);
+                    }
+
+                    // Process any prompts accumulated in unread window
+                    boolean progress = true;
+                    while (progress) {
+                        progress = false;
+                        String unread = rollingClean.substring(scanCursor);
+
+                        if (!vspCommandSent) {
+                            int iloIdx = unread.indexOf(ILO_PROMPT);
+                            if (iloIdx >= 0) {
+                                scanCursor += iloIdx + ILO_PROMPT.length();
+                                progress = true;
+                                if (!powerCommandSent) {
+                                    listener.onStateChanged(UnlockState.POWERING_ON, "Sending 'power on' at iLO prompt...");
+                                    listener.onLog("iLO prompt detected — sending 'power on'");
+                                    sendLine(out, "power on");
+                                    powerCommandSent = true;
+                                } else {
+                                    listener.onStateChanged(UnlockState.WAITING_UNLOCK_PROMPT, "Attaching to VSP console...");
+                                    listener.onLog("iLO prompt detected — sending 'vsp'");
+                                    sendLine(out, "vsp");
+                                    vspCommandSent = true;
+                                    insideVsp = true;
+                                    vspEnteredAtMs = System.currentTimeMillis();
+                                }
+                            }
+                        } else {
+                            int unlockIdx = unread.indexOf(unlockPromptPattern);
+                            int loginIdx = unread.indexOf(loginReadyPattern);
+
+                            if (loginIdx >= 0 && (unlockIdx < 0 || loginIdx < unlockIdx)) {
+                                hostPromptSeen = true;
+                                awaitingPassphraseAtPrompt = false;
+                                scanCursor += loginIdx + loginReadyPattern.length();
+                                listener.onStateChanged(UnlockState.DETACHING_VSP, "Login prompt detected — detaching VSP...");
+                                listener.onLog("Login prompt '" + loginReadyPattern + "' detected — sending ESC ) to detach VSP");
+                                detachVsp(out);
+                                listener.onStateChanged(UnlockState.UNLOCKED, "NAS booted and reached login prompt.");
+                                listener.onLog("NAS drive unlocked — OS reached login prompt.");
+                                return true;
+                            }
+
+                            if (unlockIdx >= 0) {
+                                hostPromptSeen = true;
+                                scanCursor += unlockIdx + unlockPromptPattern.length();
+                                progress = true;
+
+                                if (pendingPassphrase == null || pendingPassphrase.isEmpty()) {
+                                    if (pauseForUserUnlock) {
+                                        awaitingPassphraseAtPrompt = true;
+                                        listener.onLog("Unlock prompt '" + unlockPromptPattern
+                                                + "' detected — waiting for user to click 'Unlock Drive'.");
+                                        listener.onStateChanged(UnlockState.PROMPTED_FOR_UNLOCK,
+                                                "Prompted: '" + unlockPromptPattern + "' — click Unlock Drive");
+                                    } else {
+                                        listener.onLog("Unlock prompt '" + unlockPromptPattern
+                                                + "' detected, but no passphrase was provided.");
+                                        listener.onStateChanged(UnlockState.FAILED,
+                                                "Unlock prompt detected — enter dm_crypt passphrase");
+                                        detachVsp(out);
+                                        return false;
+                                    }
+                                } else {
+                                    unlockAttempts++;
+                                    if (unlockAttempts > MAX_UNLOCK_ATTEMPTS) {
+                                        listener.onLog("Unlock prompt appeared more than " + MAX_UNLOCK_ATTEMPTS
+                                                + " times — aborting to prevent lockout.");
+                                        listener.onStateChanged(UnlockState.FAILED,
+                                                "Too many unlock attempts (check passphrase)");
+                                        detachVsp(out);
+                                        return false;
+                                    }
+                                    awaitingPassphraseAtPrompt = false;
+                                    listener.onStateChanged(UnlockState.SENDING_PASSPHRASE,
+                                            "Sending dm_crypt passphrase (attempt " + unlockAttempts + ")...");
+                                    listener.onLog("Unlock prompt detected — sending dm_crypt passphrase (attempt "
+                                            + unlockAttempts + ")");
+                                    sendLine(out, pendingPassphrase);
+                                    listener.onStateChanged(UnlockState.WAITING_LOGIN,
+                                            "Passphrase sent — waiting for '" + loginReadyPattern + "'...");
+                                }
+                            }
+                        }
+                    }
                 }
             }
+        } finally {
+            awaitingPassphraseAtPrompt = false;
+            reader.interrupt();
         }
 
         if (cancelled.get()) {
@@ -188,7 +335,6 @@ public class VspAutomation {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (IOException ignored) {
-            // Stream may already be closing
         }
     }
 

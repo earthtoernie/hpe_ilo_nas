@@ -41,6 +41,8 @@ public class InMemorySecretStore implements SecretStore {
     }
 
     private static String composeKey(String host, String username, SecretKey key) {
-        return host + "|" + username + "|" + key.id();
+        String normHost = host == null ? "" : host.trim().toLowerCase();
+        String normUser = username == null ? "" : username.trim().toLowerCase();
+        return normHost + "|" + normUser + "|" + key.id();
     }
 }

@@ -8,7 +8,9 @@ import java.io.PipedInputStream;
 import java.io.PipedOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -29,7 +31,7 @@ class VspAutomationTest {
 
         String secretPass = "SuperSecretLuksPass!99";
         StringBuilder consoleCapture = new StringBuilder();
-        List<UnlockState> states = new ArrayList<>();
+        List<UnlockState> states = Collections.synchronizedList(new ArrayList<>());
 
         VspListener listener = new VspListener() {
             @Override
@@ -60,25 +62,21 @@ class VspAutomationTest {
 
             Future<?> serverFuture = exec.submit(() -> {
                 try {
-                    // 1. iLO banner and prompt
                     serverToClient.write("User:Administrator logged-in to ILO\r\n</>hpiLO-> ".getBytes(StandardCharsets.UTF_8));
                     serverToClient.flush();
 
                     String cmd1 = readUntil(serverFromClient, '\r', sentByClient);
                     assertEquals("vsp", cmd1.trim());
 
-                    // 2. VSP output with ANSI codes and dm_crypt prompt
                     serverToClient.write("Virtual Serial Port Active\r\n\u001B[32mBooting Linux...\u001B[0m\r\nunlock disk dm_crypt-0: ".getBytes(StandardCharsets.UTF_8));
                     serverToClient.flush();
 
                     String passLine = readUntil(serverFromClient, '\r', sentByClient);
                     assertEquals(secretPass, passLine.trim());
 
-                    // Even if remote echoed something containing the passphrase, verify it gets redacted
                     serverToClient.write((secretPass + "\r\ncryptsetup: dm_crypt-0 set up successfully\r\nnas login: ").getBytes(StandardCharsets.UTF_8));
                     serverToClient.flush();
 
-                    // 3. Expect ESC ) \r detach sequence
                     String detach = readUntil(serverFromClient, '\r', sentByClient);
                     assertTrue(detach.contains("\u001B)"), "Expected ESC ) detach sequence, got: " + detach);
 
@@ -96,6 +94,81 @@ class VspAutomationTest {
             assertEquals(UnlockState.UNLOCKED, states.getLast());
             assertFalse(consoleCapture.toString().contains(secretPass), "Passphrase must never leak into console text");
             assertTrue(consoleCapture.toString().contains("********"));
+        }
+    }
+
+    @Test
+    void pausesInYellowPromptedStateUntilUserClicksUnlock() throws Exception {
+        PipedOutputStream serverToClient = new PipedOutputStream();
+        PipedInputStream clientIn = new PipedInputStream(serverToClient, 8192);
+        PipedOutputStream clientOut = new PipedOutputStream();
+        PipedInputStream serverFromClient = new PipedInputStream(clientOut, 8192);
+
+        CountDownLatch promptedLatch = new CountDownLatch(1);
+        List<UnlockState> states = Collections.synchronizedList(new ArrayList<>());
+
+        VspListener listener = new VspListener() {
+            @Override
+            public void onStateChanged(UnlockState state, String detail) {
+                states.add(state);
+                if (state == UnlockState.PROMPTED_FOR_UNLOCK) {
+                    promptedLatch.countDown();
+                }
+            }
+
+            @Override
+            public void onConsoleText(String text) {}
+
+            @Override
+            public void onLog(String message) {}
+        };
+
+        VspAutomation automation = new VspAutomation(
+                "unlock disk dm_crypt-0:",
+                "login:",
+                false,
+                true,
+                false,
+                listener,
+                new AtomicBoolean(false)
+        );
+
+        ByteArrayOutputStream sent = new ByteArrayOutputStream();
+        try (ExecutorService exec = Executors.newFixedThreadPool(2)) {
+            Future<Boolean> clientFuture = exec.submit(() -> automation.run(clientIn, clientOut, null));
+
+            Future<?> serverFuture = exec.submit(() -> {
+                try {
+                    serverToClient.write("</>hpiLO-> ".getBytes(StandardCharsets.UTF_8));
+                    serverToClient.flush();
+                    assertEquals("vsp", readUntil(serverFromClient, '\r', sent).trim());
+
+                    serverToClient.write("Linux initramfs...\r\nPlease unlock disk dm_crypt-0: ".getBytes(StandardCharsets.UTF_8));
+                    serverToClient.flush();
+
+                    // Wait for VspAutomation to enter yellow PROMPTED_FOR_UNLOCK state
+                    assertTrue(promptedLatch.await(3, TimeUnit.SECONDS));
+                    assertTrue(automation.isAwaitingPassphraseAtPrompt());
+                    assertEquals(0, serverFromClient.available(), "Must not send passphrase before user clicks Unlock");
+
+                    // Simulate user clicking 'Unlock Drive' button
+                    automation.submitUnlockPassphrase("InteractiveButtonPass!");
+                    assertEquals("InteractiveButtonPass!", readUntil(serverFromClient, '\r', sent).trim());
+
+                    serverToClient.write("cryptsetup: unlocked!\r\nnas login: ".getBytes(StandardCharsets.UTF_8));
+                    serverToClient.flush();
+
+                    assertTrue(readUntil(serverFromClient, '\r', sent).contains("\u001B)"));
+                    serverToClient.close();
+                } catch (Exception e) {
+                    throw new RuntimeException(e);
+                }
+            });
+
+            serverFuture.get(5, TimeUnit.SECONDS);
+            assertTrue(clientFuture.get(5, TimeUnit.SECONDS));
+            assertTrue(states.contains(UnlockState.PROMPTED_FOR_UNLOCK));
+            assertEquals(UnlockState.UNLOCKED, states.getLast());
         }
     }
 

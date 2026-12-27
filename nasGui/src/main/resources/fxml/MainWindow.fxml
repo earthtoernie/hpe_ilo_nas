@@ -2,8 +2,6 @@
 
 <?import javafx.geometry.Insets?>
 <?import javafx.scene.control.Button?>
-<?import javafx.scene.control.CheckBox?>
-<?import javafx.scene.control.ComboBox?>
 <?import javafx.scene.control.Label?>
 <?import javafx.scene.control.Menu?>
 <?import javafx.scene.control.MenuBar?>
@@ -21,6 +19,7 @@
 <?import javafx.scene.control.TextField?>
 <?import javafx.scene.control.TitledPane?>
 <?import javafx.scene.control.ToggleButton?>
+<?import javafx.scene.input.KeyCodeCombination?>
 <?import javafx.scene.layout.BorderPane?>
 <?import javafx.scene.layout.ColumnConstraints?>
 <?import javafx.scene.layout.GridPane?>
@@ -29,7 +28,7 @@
 <?import javafx.scene.layout.Region?>
 <?import javafx.scene.layout.VBox?>
 
-<BorderPane prefHeight="820.0" prefWidth="1240.0" xmlns="http://javafx.com/javafx/21"
+<BorderPane prefHeight="840.0" prefWidth="1280.0" xmlns="http://javafx.com/javafx/21"
             xmlns:fx="http://javafx.com/fxml/1">
 
     <top>
@@ -38,7 +37,7 @@
                 <menus>
                     <Menu mnemonicParsing="false" text="File">
                         <items>
-                            <MenuItem mnemonicParsing="false" onAction="#saveSettingsAction" text="Save Settings"/>
+                            <MenuItem mnemonicParsing="false" onAction="#openSecretsWindowAction" text="Connection &amp; Secrets..."/>
                             <MenuItem mnemonicParsing="false" onAction="#exportLogAction" text="Export Console Log..."/>
                             <SeparatorMenuItem/>
                             <MenuItem mnemonicParsing="false" onAction="#quitAction" text="Quit"/>
@@ -46,22 +45,32 @@
                     </Menu>
                     <Menu mnemonicParsing="false" text="Actions">
                         <items>
+                            <MenuItem mnemonicParsing="false" onAction="#refreshStatusAction" text="Refresh All Pipeline Steps"/>
                             <MenuItem mnemonicParsing="false" onAction="#probeIloAction" text="Probe iLO (No Auth)"/>
-                            <MenuItem mnemonicParsing="false" onAction="#refreshStatusAction" text="Refresh Status (Redfish)"/>
+                            <MenuItem mnemonicParsing="false" onAction="#testSshAction" text="Test iLO SSH Connection"/>
                             <SeparatorMenuItem/>
-                            <MenuItem mnemonicParsing="false" onAction="#startAndUnlockAction" text="Start &amp; Unlock NAS"/>
-                            <MenuItem mnemonicParsing="false" onAction="#powerOnAction" text="Power On (Redfish)"/>
-                            <MenuItem mnemonicParsing="false" onAction="#unlockOnlyAction" text="Unlock Only (Attach VSP)"/>
+                            <MenuItem mnemonicParsing="false" onAction="#powerOnAndWatchAction" text="Step 2: Power On &amp; Watch VSP"/>
+                            <MenuItem mnemonicParsing="false" onAction="#unlockDriveStepAction" text="Step 3: Unlock Main Drive (dm_crypt)"/>
+                            <MenuItem mnemonicParsing="false" onAction="#connectNasSshAction" text="Step 4: SSH Login as Administrator"/>
                             <SeparatorMenuItem/>
-                            <MenuItem mnemonicParsing="false" onAction="#gracefulShutdownAction" text="Graceful Shutdown"/>
-                            <MenuItem mnemonicParsing="false" onAction="#forceRestartAction" text="Force Restart"/>
+                            <MenuItem mnemonicParsing="false" onAction="#startAndUnlockAction" text="Auto Start &amp; Unlock (Unattended)"/>
+                            <SeparatorMenuItem/>
+                            <MenuItem mnemonicParsing="false" onAction="#gracefulShutdownAction" text="Shutdown Whole System (Graceful)"/>
+                            <MenuItem mnemonicParsing="false" onAction="#forceRestartAction" text="Force Restart Server"/>
                             <MenuItem mnemonicParsing="false" onAction="#forceOffAction" text="Force Power Off"/>
                         </items>
                     </Menu>
-                    <Menu mnemonicParsing="false" text="Keyring">
+                    <Menu mnemonicParsing="false" text="Secrets">
                         <items>
+                            <MenuItem mnemonicParsing="false" onAction="#openSecretsWindowAction" text="Manage Connection &amp; Secrets...">
+                                <accelerator>
+                                    <KeyCodeCombination alt="UP" control="UP" meta="UP" shift="UP" shortcut="DOWN" code="K"/>
+                                </accelerator>
+                            </MenuItem>
+                            <MenuItem mnemonicParsing="false" onAction="#openVaultInspectorAction" text="Keyring Storage Inspector..."/>
+                            <SeparatorMenuItem/>
                             <MenuItem mnemonicParsing="false" onAction="#reloadSecretsAction" text="Reload Saved Secrets"/>
-                            <MenuItem mnemonicParsing="false" onAction="#clearSavedSecretsAction" text="Clear All Saved Secrets for Host"/>
+                            <MenuItem mnemonicParsing="false" onAction="#clearSavedSecretsAction" text="Clear All Saved Secrets..."/>
                         </items>
                     </Menu>
                     <Menu mnemonicParsing="false" text="Help">
@@ -72,134 +81,196 @@
                 </menus>
             </MenuBar>
 
-            <!-- Top Status Cards Bar -->
-            <HBox alignment="CENTER_LEFT" spacing="12.0" styleClass="status-bar">
-                <VBox prefWidth="150.0" spacing="2.0" styleClass="status-card">
-                    <Label styleClass="card-title" text="POWER STATE"/>
-                    <Label fx:id="powerStateLabel" styleClass="card-value" text="UNKNOWN"/>
-                    <Label fx:id="hostDisplayLabel" styleClass="card-subtitle" text="ilo.localdomain"/>
-                </VBox>
+            <!-- Full-Width Sequential Pipeline Status Bar -->
+            <VBox spacing="8.0" styleClass="pipeline-bar">
+                <HBox alignment="CENTER_LEFT" spacing="8.0">
+                    <!-- STEP 1: iLO / Redfish BMC -->
+                    <VBox fx:id="step1Card" maxWidth="Infinity" prefWidth="230.0" spacing="4.0"
+                          styleClass="pipeline-card, pipeline-card-idle" HBox.hgrow="ALWAYS">
+                        <HBox alignment="CENTER_LEFT" spacing="6.0">
+                            <Label styleClass="step-title" text="1 · ILO / REDFISH"/>
+                            <Region HBox.hgrow="ALWAYS"/>
+                            <Label fx:id="step1Badge" styleClass="pill-neutral" text="CHECKING"/>
+                        </HBox>
+                        <Label fx:id="step1StateLabel" styleClass="step-state" text="AWAITING STATUS"/>
+                        <Label fx:id="step1DetailLabel" styleClass="step-detail" text="https://ilo.localdomain"/>
+                        <Button fx:id="step1ActionButton" maxWidth="Infinity" mnemonicParsing="false"
+                                onAction="#step1Action" styleClass="secondary-action-button" text="Connect iLO"/>
+                    </VBox>
 
-                <VBox prefWidth="190.0" spacing="2.0" styleClass="status-card">
-                    <Label styleClass="card-title" text="POST / BOOT STATE"/>
-                    <Label fx:id="postStateLabel" styleClass="card-value" text="—"/>
-                    <Label fx:id="osHostLabel" styleClass="card-subtitle" text="Awaiting status"/>
-                </VBox>
+                    <Label styleClass="pipeline-arrow" text="▶"/>
 
-                <VBox prefWidth="240.0" spacing="2.0" styleClass="status-card" HBox.hgrow="ALWAYS">
-                    <Label styleClass="card-title" text="SYSTEM HEALTH &amp; HARDWARE"/>
-                    <Label fx:id="healthLabel" styleClass="card-value" text="—"/>
-                    <Label fx:id="hardwareLabel" styleClass="card-subtitle" text="Probe or refresh to inspect iLO"/>
-                </VBox>
+                    <!-- STEP 2: Server Power & BIOS POST -->
+                    <VBox fx:id="step2Card" maxWidth="Infinity" prefWidth="230.0" spacing="4.0"
+                          styleClass="pipeline-card, pipeline-card-idle" HBox.hgrow="ALWAYS">
+                        <HBox alignment="CENTER_LEFT" spacing="6.0">
+                            <Label styleClass="step-title" text="2 · HARDWARE POWER"/>
+                            <Region HBox.hgrow="ALWAYS"/>
+                            <Label fx:id="step2Badge" styleClass="pill-neutral" text="UNKNOWN"/>
+                        </HBox>
+                        <Label fx:id="step2StateLabel" styleClass="step-state" text="POWER UNKNOWN"/>
+                        <Label fx:id="step2DetailLabel" styleClass="step-detail" text="Refresh to inspect power"/>
+                        <Button fx:id="step2ActionButton" maxWidth="Infinity" mnemonicParsing="false"
+                                onAction="#step2Action" styleClass="primary-action-button" text="Power On"/>
+                    </VBox>
 
-                <VBox prefWidth="170.0" spacing="2.0" styleClass="status-card">
-                    <Label styleClass="card-title" text="POWER DRAW"/>
-                    <Label fx:id="powerDrawLabel" styleClass="card-value" text="—"/>
-                    <Label fx:id="lastUpdatedLabel" styleClass="card-subtitle" text="Not fetched yet"/>
-                </VBox>
+                    <Label styleClass="pipeline-arrow" text="▶"/>
 
-                <VBox alignment="CENTER_RIGHT" spacing="6.0">
-                    <Button fx:id="refreshButton" mnemonicParsing="false" onAction="#refreshStatusAction"
-                            styleClass="secondary-action-button" text="Refresh Status" maxWidth="Infinity"/>
-                    <ToggleButton fx:id="autoRefreshToggle" mnemonicParsing="false" onAction="#toggleAutoRefreshAction"
-                                  text="Auto-refresh (15s)" maxWidth="Infinity"/>
-                </VBox>
-            </HBox>
+                    <!-- STEP 3: Pre-Boot Main Drive Unlock (Contra-action: Shutdown Whole System) -->
+                    <VBox fx:id="step3Card" maxWidth="Infinity" prefWidth="245.0" spacing="4.0"
+                          styleClass="pipeline-card, pipeline-card-idle" HBox.hgrow="ALWAYS">
+                        <HBox alignment="CENTER_LEFT" spacing="6.0">
+                            <Label styleClass="step-title" text="3 · PRE-BOOT DISK UNLOCK"/>
+                            <Region HBox.hgrow="ALWAYS"/>
+                            <Label fx:id="step3Badge" styleClass="pill-neutral" text="LOCKED"/>
+                        </HBox>
+                        <Label fx:id="step3StateLabel" styleClass="step-state" text="DRIVE LOCKED"/>
+                        <Label fx:id="step3DetailLabel" styleClass="step-detail" text="Waiting for server power"/>
+                        <Button fx:id="step3ActionButton" disable="true" maxWidth="Infinity" mnemonicParsing="false"
+                                onAction="#step3Action" styleClass="secondary-action-button" text="Unlock Drive"/>
+                    </VBox>
+
+                    <Label styleClass="pipeline-arrow" text="▶"/>
+
+                    <!-- STEP 4: Booted NAS OS SSH Login as Administrator -->
+                    <VBox fx:id="step4Card" maxWidth="Infinity" prefWidth="245.0" spacing="4.0"
+                          styleClass="pipeline-card, pipeline-card-idle" HBox.hgrow="ALWAYS">
+                        <HBox alignment="CENTER_LEFT" spacing="6.0">
+                            <Label styleClass="step-title" text="4 · NAS OS SSH (ADMIN)"/>
+                            <Region HBox.hgrow="ALWAYS"/>
+                            <Label fx:id="step4Badge" styleClass="pill-neutral" text="OFFLINE"/>
+                        </HBox>
+                        <Label fx:id="step4StateLabel" styleClass="step-state" text="WAITING FOR UNLOCK"/>
+                        <Label fx:id="step4DetailLabel" styleClass="step-detail" text="administrator@nas"/>
+                        <Button fx:id="step4ActionButton" disable="true" maxWidth="Infinity" mnemonicParsing="false"
+                                onAction="#step4Action" styleClass="secondary-action-button" text="SSH Login"/>
+                    </VBox>
+
+                    <!-- Top-Right Refresh & Task Controls -->
+                    <VBox alignment="CENTER_RIGHT" minWidth="148.0" prefWidth="148.0" spacing="5.0">
+                        <Button fx:id="refreshButton" maxWidth="Infinity" mnemonicParsing="false"
+                                onAction="#refreshStatusAction" styleClass="primary-action-button"
+                                text="↻ Refresh"/>
+                        <ToggleButton fx:id="autoRefreshToggle" maxWidth="Infinity" mnemonicParsing="false"
+                                      onAction="#toggleAutoRefreshAction" text="Auto (15s)"/>
+                        <Button fx:id="cancelButton" disable="true" maxWidth="Infinity" mnemonicParsing="false"
+                                onAction="#cancelWorkflowAction" styleClass="danger-action-button"
+                                text="Cancel Task"/>
+                    </VBox>
+                </HBox>
+
+                <!-- Slim Live Activity & Hardware Telemetry Strip -->
+                <HBox alignment="CENTER_LEFT" spacing="12.0" styleClass="pipeline-activity-strip">
+                    <Label fx:id="workflowPhaseLabel" text="Ready"/>
+                    <Region HBox.hgrow="ALWAYS"/>
+                    <Label fx:id="hardwareSummaryLabel" styleClass="hint-label" text="Probe or refresh to inspect HPE iLO"/>
+                    <ProgressBar fx:id="workflowProgressBar" prefWidth="175.0" progress="0.0"/>
+                </HBox>
+            </VBox>
         </VBox>
     </top>
 
-    <!-- Left Sidebar: Connection & Authentication Settings -->
+    <!-- Left Sidebar: Clean Connection & Secrets Summary -->
     <left>
-        <ScrollPane fitToWidth="true" hbarPolicy="NEVER" prefWidth="350.0" styleClass="sidebar">
+        <ScrollPane fitToWidth="true" hbarPolicy="NEVER" prefWidth="300.0" styleClass="sidebar">
             <content>
-                <VBox spacing="10.0">
+                <VBox spacing="11.0">
                     <padding>
                         <Insets bottom="16.0" left="14.0" right="14.0" top="12.0"/>
                     </padding>
 
                     <Label fx:id="keyringStatusLabel" maxWidth="Infinity" styleClass="keyring-badge"
-                           text="Keyring: Detecting..."/>
+                           text="Vault: Detecting..."/>
 
-                    <Label styleClass="section-header" text="ILO TARGET"/>
-                    <GridPane hgap="8.0" vgap="6.0">
-                        <columnConstraints>
-                            <ColumnConstraints hgrow="ALWAYS"/>
-                            <ColumnConstraints prefWidth="72.0"/>
-                        </columnConstraints>
-                        <children>
-                            <Label text="iLO Host / IP" GridPane.columnIndex="0" GridPane.rowIndex="0"/>
-                            <Label text="SSH Port" GridPane.columnIndex="1" GridPane.rowIndex="0"/>
-                            <TextField fx:id="hostField" promptText="ilo.localdomain" GridPane.columnIndex="0" GridPane.rowIndex="1"/>
-                            <TextField fx:id="sshPortField" promptText="22" GridPane.columnIndex="1" GridPane.rowIndex="1"/>
-                        </children>
-                    </GridPane>
-
-                    <Label text="iLO Username"/>
-                    <HBox spacing="8.0">
-                        <TextField fx:id="usernameField" promptText="Administrator" HBox.hgrow="ALWAYS"/>
-                        <Button fx:id="probeButton" mnemonicParsing="false" onAction="#probeIloAction" text="Probe"/>
-                    </HBox>
-
-                    <CheckBox fx:id="trustSelfSignedCheck" selected="true" text="Trust self-signed iLO HTTPS certificate"/>
-
-                    <Separator/>
-
-                    <Label styleClass="section-header" text="REDFISH API AUTH (STATUS &amp; POWER)"/>
-                    <Label text="iLO Password"/>
-                    <PasswordField fx:id="iloPasswordField" promptText="Stored securely in Ubuntu Keyring"/>
-                    <CheckBox fx:id="rememberIloPasswordCheck" selected="true" text="Save iLO password in Ubuntu Keyring"/>
-
-                    <Separator/>
-
-                    <Label styleClass="section-header" text="SSH / VSP AUTH (CONSOLE &amp; UNLOCK)"/>
-                    <Label text="Authentication Method"/>
-                    <ComboBox fx:id="sshAuthMethodCombo" maxWidth="Infinity"/>
-
-                    <!-- Dynamic pane for ssh-agent -->
-                    <VBox fx:id="sshAgentPane" spacing="4.0">
-                        <Label fx:id="sshAgentStatusLabel" styleClass="hint-label" wrapText="true"
-                               text="Uses your unlocked SSH keys from Ubuntu ssh-agent / GNOME Keyring."/>
+                    <Label styleClass="section-header" text="CONFIGURED TARGETS"/>
+                    <VBox spacing="6.0" styleClass="summary-card">
+                        <VBox spacing="1.0">
+                            <Label styleClass="card-title" text="ILO REDFISH URL"/>
+                            <Label fx:id="summaryUrlLabel" styleClass="summary-value" wrapText="true"
+                                   text="https://ilo.localdomain"/>
+                        </VBox>
+                        <GridPane hgap="8.0" vgap="6.0">
+                            <columnConstraints>
+                                <ColumnConstraints percentWidth="46.0"/>
+                                <ColumnConstraints percentWidth="54.0"/>
+                            </columnConstraints>
+                            <children>
+                                <VBox spacing="1.0" GridPane.columnIndex="0" GridPane.rowIndex="0">
+                                    <Label styleClass="card-title" text="ILO USER"/>
+                                    <Label fx:id="summaryUserLabel" styleClass="summary-value" text="Administrator"/>
+                                </VBox>
+                                <VBox spacing="1.0" GridPane.columnIndex="1" GridPane.rowIndex="0">
+                                    <Label styleClass="card-title" text="ILO SSH VSP"/>
+                                    <Label fx:id="summarySshTargetLabel" styleClass="summary-value" text="ilo.localdomain:22"/>
+                                </VBox>
+                            </children>
+                        </GridPane>
+                        <Separator/>
+                        <VBox spacing="1.0">
+                            <Label styleClass="card-title" text="NAS OS SSH (ADMINISTRATOR)"/>
+                            <Label fx:id="summaryNasTargetLabel" styleClass="summary-value" wrapText="true"
+                                   text="administrator@—"/>
+                        </VBox>
+                        <Label fx:id="summaryTlsLabel" styleClass="hint-label" text="TLS: Self-signed certificate trusted"/>
                     </VBox>
 
-                    <!-- Dynamic pane for SSH private key file -->
-                    <VBox fx:id="sshKeyFilePane" spacing="6.0" managed="false" visible="false">
-                        <Label text="Private Key File"/>
-                        <HBox spacing="6.0">
-                            <TextField fx:id="sshKeyPathField" promptText="~/.ssh/id_ed25519" HBox.hgrow="ALWAYS"/>
-                            <Button mnemonicParsing="false" onAction="#browseKeyFileAction" text="Browse..."/>
+                    <Label styleClass="section-header" text="SECRETS &amp; AUTH READINESS"/>
+                    <VBox spacing="7.0" styleClass="summary-card">
+                        <HBox alignment="CENTER_LEFT" spacing="6.0">
+                            <Label text="1. iLO / Redfish"/>
+                            <Region HBox.hgrow="ALWAYS"/>
+                            <Label fx:id="summaryIloAuthBadge" styleClass="pill-neutral" text="Checking"/>
                         </HBox>
-                        <Label text="Key Passphrase (optional)"/>
-                        <PasswordField fx:id="sshKeyPassphraseField" promptText="Leave blank if unencrypted"/>
+                        <HBox alignment="CENTER_LEFT" spacing="6.0">
+                            <Label text="2. iLO SSH / VSP"/>
+                            <Region HBox.hgrow="ALWAYS"/>
+                            <Label fx:id="summarySshAuthBadge" styleClass="pill-neutral" text="Checking"/>
+                        </HBox>
+                        <HBox alignment="CENTER_LEFT" spacing="6.0">
+                            <Label text="3. Disk Unlock"/>
+                            <Region HBox.hgrow="ALWAYS"/>
+                            <Label fx:id="summaryDmCryptBadge" styleClass="pill-neutral" text="Checking"/>
+                        </HBox>
+                        <HBox alignment="CENTER_LEFT" spacing="6.0">
+                            <Label text="4. NAS OS SSH"/>
+                            <Region HBox.hgrow="ALWAYS"/>
+                            <Label fx:id="summaryNasSshBadge" styleClass="pill-neutral" text="Checking"/>
+                        </HBox>
+                        <Separator/>
+                        <Label fx:id="summaryVaultCountLabel" styleClass="hint-label" text="0 of 10 items stored in Keyring"/>
                     </VBox>
 
-                    <!-- Dynamic pane for SSH password -->
-                    <VBox fx:id="sshPasswordPane" spacing="6.0" managed="false" visible="false">
-                        <CheckBox fx:id="useSharedIloPasswordCheck" selected="true" text="Reuse iLO password from Redfish section"/>
-                        <Label text="Separate SSH Password"/>
-                        <PasswordField fx:id="separateSshPasswordField" promptText="Only used if unchecked above"/>
-                    </VBox>
-
-                    <HBox spacing="8.0">
-                        <Button fx:id="testSshButton" mnemonicParsing="false" onAction="#testSshAction"
-                                text="Test SSH" maxWidth="Infinity" HBox.hgrow="ALWAYS"/>
-                        <Button fx:id="saveSettingsButton" mnemonicParsing="false" onAction="#saveSettingsAction"
-                                text="Save Settings" maxWidth="Infinity" HBox.hgrow="ALWAYS"/>
-                    </HBox>
+                    <Button fx:id="manageSecretsButton" maxWidth="Infinity" mnemonicParsing="false"
+                            onAction="#openSecretsWindowAction" styleClass="primary-action-button"
+                            text="Connection &amp; Secrets..."/>
+                    <Button fx:id="inspectVaultButton" maxWidth="Infinity" mnemonicParsing="false"
+                            onAction="#openVaultInspectorAction" styleClass="secondary-action-button"
+                            text="Keyring Storage Inspector..."/>
 
                     <Separator/>
 
-                    <Label styleClass="section-header" text="DISK UNLOCK (DM_CRYPT)"/>
-                    <Label text="dm_crypt Passphrase"/>
-                    <PasswordField fx:id="dmCryptPasswordField" promptText="Entered on demand or saved in Keyring"/>
-                    <CheckBox fx:id="rememberDmCryptCheck" selected="false" text="Save dm_crypt passphrase in Ubuntu Keyring"/>
+                    <Label styleClass="section-header" text="QUICK TOOLS"/>
+                    <Button fx:id="autoStartAllButton" maxWidth="Infinity" mnemonicParsing="false"
+                            onAction="#startAndUnlockAction" styleClass="secondary-action-button"
+                            text="Auto Start &amp; Unlock (1-Click)"/>
+                    <HBox spacing="8.0">
+                        <Button fx:id="probeButton" maxWidth="Infinity" mnemonicParsing="false"
+                                onAction="#probeIloAction" styleClass="secondary-action-button"
+                                text="Probe iLO" HBox.hgrow="ALWAYS"/>
+                        <Button fx:id="testSshButton" maxWidth="Infinity" mnemonicParsing="false"
+                                onAction="#testSshAction" styleClass="secondary-action-button"
+                                text="Test iLO SSH" HBox.hgrow="ALWAYS"/>
+                    </HBox>
 
-                    <TitledPane animated="false" expanded="false" text="Advanced VSP Prompt Patterns">
+                    <TitledPane animated="false" expanded="false" text="Emergency Hardware Controls">
                         <content>
-                            <VBox spacing="6.0">
-                                <Label text="Unlock Prompt Match"/>
-                                <TextField fx:id="unlockPromptField" promptText="unlock disk dm_crypt-0:"/>
-                                <Label text="OS Ready / Login Match"/>
-                                <TextField fx:id="loginReadyField" promptText="login:"/>
+                            <VBox spacing="8.0">
+                                <Label styleClass="hint-label" wrapText="true"
+                                       text="Immediate hardware reset/off via Redfish (prompts for confirmation):"/>
+                                <Button maxWidth="Infinity" mnemonicParsing="false" onAction="#forceRestartAction"
+                                        styleClass="danger-action-button" text="Force Restart Server"/>
+                                <Button maxWidth="Infinity" mnemonicParsing="false" onAction="#forceOffAction"
+                                        styleClass="danger-action-button" text="Force Power Off"/>
                             </VBox>
                         </content>
                     </TitledPane>
@@ -208,117 +279,135 @@
         </ScrollPane>
     </left>
 
-    <!-- Center Main Content -->
+    <!-- Center Main Tabs -->
     <center>
-        <VBox spacing="0.0">
-            <!-- Primary Action Toolbar & Workflow Progress -->
-            <VBox spacing="8.0" styleClass="workflow-bar">
-                <HBox alignment="CENTER_LEFT" spacing="10.0">
-                    <Button fx:id="startAndUnlockButton" mnemonicParsing="false" onAction="#startAndUnlockAction"
-                            styleClass="primary-action-button" text="Start &amp; Unlock NAS"/>
-                    <Button fx:id="powerOnButton" mnemonicParsing="false" onAction="#powerOnAction"
-                            styleClass="secondary-action-button" text="Power On"/>
-                    <Button fx:id="unlockOnlyButton" mnemonicParsing="false" onAction="#unlockOnlyAction"
-                            styleClass="secondary-action-button" text="Unlock Only (VSP)"/>
-                    <Button fx:id="shutdownButton" mnemonicParsing="false" onAction="#gracefulShutdownAction"
-                            styleClass="danger-action-button" text="Graceful Shutdown"/>
-                    <Region HBox.hgrow="ALWAYS"/>
-                    <Button fx:id="cancelButton" disable="true" mnemonicParsing="false" onAction="#cancelWorkflowAction"
-                            styleClass="danger-action-button" text="Cancel"/>
-                </HBox>
+        <TabPane fx:id="mainTabPane" tabClosingPolicy="UNAVAILABLE">
+            <tabs>
+                <Tab fx:id="vspConsoleTab" text="Live iLO VSP Console (Pre-Boot)">
+                    <content>
+                        <VBox spacing="8.0">
+                            <padding>
+                                <Insets bottom="10.0" left="10.0" right="10.0" top="10.0"/>
+                            </padding>
+                            <TextArea fx:id="consoleTextArea" editable="false" styleClass="console-area"
+                                      wrapText="true" VBox.vgrow="ALWAYS"/>
+                            <HBox alignment="CENTER_LEFT" spacing="8.0">
+                                <TextField fx:id="manualInputField" onAction="#sendManualInputAction"
+                                           promptText="Optional: send raw line to active iLO VSP serial console..."
+                                           HBox.hgrow="ALWAYS"/>
+                                <Button fx:id="sendManualInputButton" mnemonicParsing="false"
+                                        onAction="#sendManualInputAction" text="Send"/>
+                                <Button mnemonicParsing="false" onAction="#clearConsoleAction" text="Clear"/>
+                            </HBox>
+                        </VBox>
+                    </content>
+                </Tab>
 
-                <HBox alignment="CENTER_LEFT" spacing="10.0">
-                    <Label fx:id="workflowPhaseLabel" text="Ready"/>
-                    <Region HBox.hgrow="ALWAYS"/>
-                    <ProgressBar fx:id="workflowProgressBar" prefWidth="220.0" progress="0.0"/>
-                </HBox>
-            </VBox>
+                <Tab fx:id="nasSshTab" text="NAS SSH Terminal (Administrator)">
+                    <content>
+                        <VBox spacing="8.0">
+                            <padding>
+                                <Insets bottom="10.0" left="10.0" right="10.0" top="10.0"/>
+                            </padding>
+                            <HBox alignment="CENTER_LEFT" spacing="10.0" styleClass="terminal-header-bar">
+                                <Label fx:id="nasTerminalStatusLabel" styleClass="hint-label"
+                                       text="Disconnected — unlock the drive in Step 3, then press 'SSH Login' in Step 4."/>
+                                <Region HBox.hgrow="ALWAYS"/>
+                                <Button fx:id="nasTerminalConnectButton" mnemonicParsing="false"
+                                        onAction="#connectNasSshAction" styleClass="primary-action-button"
+                                        text="SSH Login"/>
+                                <Button fx:id="nasTerminalCtrlCButton" disable="true" mnemonicParsing="false"
+                                        onAction="#sendNasCtrlCAction" styleClass="secondary-action-button"
+                                        text="Ctrl+C"/>
+                                <Button fx:id="nasTerminalDisconnectButton" disable="true" mnemonicParsing="false"
+                                        onAction="#disconnectNasSshAction" styleClass="danger-action-button"
+                                        text="Disconnect"/>
+                                <Button mnemonicParsing="false" onAction="#clearNasTerminalAction"
+                                        styleClass="secondary-action-button" text="Clear"/>
+                            </HBox>
 
-            <!-- Main Tabs -->
-            <TabPane tabClosingPolicy="UNAVAILABLE" VBox.vgrow="ALWAYS">
-                <tabs>
-                    <Tab text="Live VSP Console &amp; Activity">
-                        <content>
-                            <VBox spacing="8.0">
-                                <padding>
-                                    <Insets bottom="10.0" left="10.0" right="10.0" top="10.0"/>
-                                </padding>
-                                <TextArea fx:id="consoleTextArea" editable="false" styleClass="console-area"
-                                          wrapText="true" VBox.vgrow="ALWAYS"/>
-                                <HBox alignment="CENTER_LEFT" spacing="8.0">
-                                    <TextField fx:id="manualInputField" onAction="#sendManualInputAction"
-                                               promptText="Optional: send raw line to active VSP console..."
-                                               HBox.hgrow="ALWAYS"/>
-                                    <Button fx:id="sendManualInputButton" mnemonicParsing="false"
-                                            onAction="#sendManualInputAction" text="Send"/>
-                                    <Button mnemonicParsing="false" onAction="#clearConsoleAction" text="Clear"/>
-                                </HBox>
-                            </VBox>
-                        </content>
-                    </Tab>
+                            <TextArea fx:id="nasTerminalTextArea" editable="false" styleClass="console-area"
+                                      wrapText="true" VBox.vgrow="ALWAYS"/>
 
-                    <Tab text="Sensors &amp; Telemetry">
-                        <content>
-                            <VBox spacing="8.0">
-                                <padding>
-                                    <Insets bottom="10.0" left="10.0" right="10.0" top="10.0"/>
-                                </padding>
-                                <TableView fx:id="sensorsTableView" VBox.vgrow="ALWAYS">
-                                    <columns>
-                                        <TableColumn fx:id="sensorCategoryCol" prefWidth="140.0" text="Category"/>
-                                        <TableColumn fx:id="sensorNameCol" prefWidth="320.0" text="Sensor"/>
-                                        <TableColumn fx:id="sensorReadingCol" prefWidth="150.0" text="Reading"/>
-                                        <TableColumn fx:id="sensorStatusCol" prefWidth="140.0" text="Status"/>
-                                    </columns>
-                                    <placeholder>
-                                        <Label text="Click 'Refresh Status' to load live Redfish temperature, fan, and power telemetry."/>
-                                    </placeholder>
-                                </TableView>
-                            </VBox>
-                        </content>
-                    </Tab>
+                            <HBox alignment="CENTER_LEFT" spacing="8.0">
+                                <TextField fx:id="nasCommandField" onAction="#sendNasCommandAction"
+                                           promptText="Type command for administrator shell and press Enter (Up/Down for history)..."
+                                           HBox.hgrow="ALWAYS"/>
+                                <PasswordField fx:id="nasHiddenCommandField" managed="false"
+                                               onAction="#sendNasCommandAction"
+                                               promptText="Hidden input (e.g. sudo password) — sent without echoing..."
+                                               visible="false" HBox.hgrow="ALWAYS"/>
+                                <ToggleButton fx:id="nasHiddenInputToggle" mnemonicParsing="false"
+                                              styleClass="reveal-toggle" text="Mask Input"/>
+                                <Button fx:id="sendNasCommandButton" mnemonicParsing="false"
+                                        onAction="#sendNasCommandAction" styleClass="primary-action-button"
+                                        text="Send"/>
+                            </HBox>
+                        </VBox>
+                    </content>
+                </Tab>
 
-                    <Tab text="System Details">
-                        <content>
-                            <ScrollPane fitToWidth="true">
-                                <content>
-                                    <GridPane hgap="16.0" vgap="10.0">
-                                        <padding>
-                                            <Insets bottom="16.0" left="18.0" right="18.0" top="16.0"/>
-                                        </padding>
-                                        <columnConstraints>
-                                            <ColumnConstraints minWidth="180.0" prefWidth="200.0"/>
-                                            <ColumnConstraints hgrow="ALWAYS"/>
-                                        </columnConstraints>
-                                        <children>
-                                            <Label styleClass="card-title" text="SERVER MODEL" GridPane.columnIndex="0" GridPane.rowIndex="0"/>
-                                            <Label fx:id="detailModelLabel" text="—" GridPane.columnIndex="1" GridPane.rowIndex="0"/>
+                <Tab text="Sensors &amp; Telemetry">
+                    <content>
+                        <VBox spacing="8.0">
+                            <padding>
+                                <Insets bottom="10.0" left="10.0" right="10.0" top="10.0"/>
+                            </padding>
+                            <TableView fx:id="sensorsTableView" VBox.vgrow="ALWAYS">
+                                <columns>
+                                    <TableColumn fx:id="sensorCategoryCol" prefWidth="140.0" text="Category"/>
+                                    <TableColumn fx:id="sensorNameCol" prefWidth="320.0" text="Sensor"/>
+                                    <TableColumn fx:id="sensorReadingCol" prefWidth="150.0" text="Reading"/>
+                                    <TableColumn fx:id="sensorStatusCol" prefWidth="140.0" text="Status"/>
+                                </columns>
+                                <placeholder>
+                                    <Label text="Click '↻ Refresh' in the top bar to load live Redfish temperature, fan, and power telemetry."/>
+                                </placeholder>
+                            </TableView>
+                        </VBox>
+                    </content>
+                </Tab>
 
-                                            <Label styleClass="card-title" text="ILO BMC VERSION" GridPane.columnIndex="0" GridPane.rowIndex="1"/>
-                                            <Label fx:id="detailIloVersionLabel" text="—" GridPane.columnIndex="1" GridPane.rowIndex="1"/>
+                <Tab text="System Details">
+                    <content>
+                        <ScrollPane fitToWidth="true">
+                            <content>
+                                <GridPane hgap="16.0" vgap="10.0">
+                                    <padding>
+                                        <Insets bottom="16.0" left="18.0" right="18.0" top="16.0"/>
+                                    </padding>
+                                    <columnConstraints>
+                                        <ColumnConstraints minWidth="180.0" prefWidth="200.0"/>
+                                        <ColumnConstraints hgrow="ALWAYS"/>
+                                    </columnConstraints>
+                                    <children>
+                                        <Label styleClass="card-title" text="SERVER MODEL" GridPane.columnIndex="0" GridPane.rowIndex="0"/>
+                                        <Label fx:id="detailModelLabel" text="—" GridPane.columnIndex="1" GridPane.rowIndex="0"/>
 
-                                            <Label styleClass="card-title" text="BIOS VERSION" GridPane.columnIndex="0" GridPane.rowIndex="2"/>
-                                            <Label fx:id="detailBiosLabel" text="—" GridPane.columnIndex="1" GridPane.rowIndex="2"/>
+                                        <Label styleClass="card-title" text="ILO BMC VERSION" GridPane.columnIndex="0" GridPane.rowIndex="1"/>
+                                        <Label fx:id="detailIloVersionLabel" text="—" GridPane.columnIndex="1" GridPane.rowIndex="1"/>
 
-                                            <Label styleClass="card-title" text="SERIAL NUMBER" GridPane.columnIndex="0" GridPane.rowIndex="3"/>
-                                            <Label fx:id="detailSerialLabel" text="—" GridPane.columnIndex="1" GridPane.rowIndex="3"/>
+                                        <Label styleClass="card-title" text="BIOS VERSION" GridPane.columnIndex="0" GridPane.rowIndex="2"/>
+                                        <Label fx:id="detailBiosLabel" text="—" GridPane.columnIndex="1" GridPane.rowIndex="2"/>
 
-                                            <Label styleClass="card-title" text="OS HOSTNAME" GridPane.columnIndex="0" GridPane.rowIndex="4"/>
-                                            <Label fx:id="detailHostNameLabel" text="—" GridPane.columnIndex="1" GridPane.rowIndex="4"/>
+                                        <Label styleClass="card-title" text="SERIAL NUMBER" GridPane.columnIndex="0" GridPane.rowIndex="3"/>
+                                        <Label fx:id="detailSerialLabel" text="—" GridPane.columnIndex="1" GridPane.rowIndex="3"/>
 
-                                            <Label styleClass="card-title" text="KEYRING BACKEND" GridPane.columnIndex="0" GridPane.rowIndex="5"/>
-                                            <Label fx:id="detailKeyringLabel" text="—" GridPane.columnIndex="1" GridPane.rowIndex="5"/>
+                                        <Label styleClass="card-title" text="OS HOSTNAME" GridPane.columnIndex="0" GridPane.rowIndex="4"/>
+                                        <Label fx:id="detailHostNameLabel" text="—" GridPane.columnIndex="1" GridPane.rowIndex="4"/>
 
-                                            <Label styleClass="card-title" text="CONFIG FILE" GridPane.columnIndex="0" GridPane.rowIndex="6"/>
-                                            <Label fx:id="detailConfigPathLabel" text="—" GridPane.columnIndex="1" GridPane.rowIndex="6"/>
-                                        </children>
-                                    </GridPane>
-                                </content>
-                            </ScrollPane>
-                        </content>
-                    </Tab>
-                </tabs>
-            </TabPane>
-        </VBox>
+                                        <Label styleClass="card-title" text="KEYRING BACKEND" GridPane.columnIndex="0" GridPane.rowIndex="5"/>
+                                        <Label fx:id="detailKeyringLabel" text="—" GridPane.columnIndex="1" GridPane.rowIndex="5"/>
+
+                                        <Label styleClass="card-title" text="CONFIG FILE" GridPane.columnIndex="0" GridPane.rowIndex="6"/>
+                                        <Label fx:id="detailConfigPathLabel" text="—" GridPane.columnIndex="1" GridPane.rowIndex="6"/>
+                                    </children>
+                                </GridPane>
+                            </content>
+                        </ScrollPane>
+                    </content>
+                </Tab>
+            </tabs>
+        </TabPane>
     </center>
 </BorderPane>

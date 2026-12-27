@@ -71,7 +71,7 @@ secret-tool lookup application demo-tutorial host nas-demo.local username testus
 Expected output:
 
 ```text
-MyDummyPass123!
+s
 ```
 
 You can also capture it safely in a shell variable when scripting:
@@ -119,23 +119,29 @@ secret-tool lookup application demo-tutorial host nas-demo.local username testus
 
 ### Bonus: Inspecting This App's Real Keyring Entries via CLI
 
-The **HPE iLO NAS Manager** stores secrets under `application hpe-ilo-nas` (with lowercased `host` and `username`), and `secret_type` set to one of:
+The **HPE iLO NAS Manager** stores profile credentials under `application hpe-ilo-nas`, `host profile:default`, `username default` (with automatic migration from legacy `<host>` / `<username>` items), and `secret_type` set to one of:
+- `connection-url`
+- `ilo-username`
 - `ilo-password`
-- `ssh-password`
+- `ssh-private-key`
 - `ssh-key-passphrase`
+- `ssh-password`
 - `dmcrypt-passphrase`
+- `nas-ssh-host`
+- `nas-ssh-username`
+- `nas-ssh-password`
 
-For example, to check or remove your saved iLO password from the terminal:
+For example, to check or remove your saved iLO password from the terminal (or inspect all items inside the app via **`Secrets → Keyring Storage Inspector...`**):
 
 ```bash
 # Inspect all secrets saved by HPE iLO NAS Manager
 secret-tool search --all application hpe-ilo-nas
 
 # Look up one specific secret
-secret-tool lookup application hpe-ilo-nas host ilo.localdomain username administrator secret_type ilo-password
+secret-tool lookup application hpe-ilo-nas host profile:default username default secret_type ilo-password
 
 # Delete one specific secret
-secret-tool clear application hpe-ilo-nas host ilo.localdomain username administrator secret_type ilo-password
+secret-tool clear application hpe-ilo-nas host profile:default username default secret_type ilo-password
 ```
 
 ---
@@ -167,6 +173,21 @@ seahorse &
 3. Enter a **Description** (e.g., `Dummy GUI Secret`) and a **Password**, then click **Add**.
 
 > **Note:** Items created manually in the Seahorse GUI get a generic note schema without custom lookup attributes, so they are best for human reference—whereas CLI `secret-tool store` or app code sets structured `key=value` attributes so programs can reliably query them.
+
+### Troubleshooting & Restarting GNOME Keyring
+
+- **Items missing in Seahorse / `secret-tool` after saving:** If `gnome-keyring-daemon` gets an out-of-sync item reference in memory, restart the user service so it reloads `login.keyring` cleanly from disk:
+  ```bash
+  systemctl --user restart gnome-keyring-daemon.service
+  ```
+  *(You can inspect daemon/Seahorse errors anytime with `journalctl --user -u gnome-keyring-daemon.service -n 20`.)*
+- **What password unlocks the `Login` keyring?** It is created automatically on first sign-in using your **Ubuntu user login password** (or your previous login password if you later changed it with `passwd`). After restarting the daemon mid-session, Seahorse will prompt once to unlock `Login` (or log out and back in to let PAM auto-unlock it). Once unlocked, right-click **Login** → **Change Password** if you ever need to resync it to your current Ubuntu password.
+- **What else uses `Login`?** Chromium-based browsers (`Chrome Safe Storage`), VS Code / Electron apps, Ubuntu NetworkManager Wi-Fi/VPN credentials, SSH keys, `secret-tool`, and this app — avoid deleting `~/.local/share/keyrings/login.keyring` unless you're okay signing back into those apps.
+- **Quick D-Bus check (`gdbus`):** To verify an item exists directly on the D-Bus Secret Service (`org.freedesktop.secrets`):
+  ```bash
+  gdbus call --session --dest org.freedesktop.secrets --object-path /org/freedesktop/secrets \
+    --method org.freedesktop.Secret.Service.SearchItems "{'application': 'demo-tutorial'}"
+  ```
 
 ---
 

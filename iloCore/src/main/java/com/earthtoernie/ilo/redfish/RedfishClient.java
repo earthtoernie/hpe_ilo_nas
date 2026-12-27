@@ -1,5 +1,6 @@
 package com.earthtoernie.ilo.redfish;
 
+import com.earthtoernie.ilo.config.IloTarget;
 import com.earthtoernie.ilo.model.NasStatus;
 import com.earthtoernie.ilo.model.PowerAction;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -38,16 +39,11 @@ public class RedfishClient implements AutoCloseable {
     private String sessionUri;
 
     public RedfishClient(String host, boolean trustSelfSignedTls) throws RedfishException {
-        String cleanHost = host.trim();
-        if (cleanHost.startsWith("https://")) {
-            cleanHost = cleanHost.substring("https://".length());
-        } else if (cleanHost.startsWith("http://")) {
-            cleanHost = cleanHost.substring("http://".length());
+        IloTarget target = IloTarget.parse(host);
+        if (target.isEmpty()) {
+            throw new RedfishException("iLO Connection URL / Host is empty.");
         }
-        while (cleanHost.endsWith("/")) {
-            cleanHost = cleanHost.substring(0, cleanHost.length() - 1);
-        }
-        this.baseUrl = "https://" + cleanHost;
+        this.baseUrl = target.redfishBaseUrl();
         this.httpClient = buildHttpClient(trustSelfSignedTls);
     }
 

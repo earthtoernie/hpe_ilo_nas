@@ -7,10 +7,11 @@ public enum UnlockState {
     CONNECTING_SSH("Connecting to iLO SSH..."),
     ATTACHING_VSP("Attaching to Virtual Serial Port (VSP)..."),
     WAITING_UNLOCK_PROMPT("Watching boot console for dm_crypt prompt..."),
-    SENDING_PASSPHRASE("Unlock prompt detected — sending passphrase..."),
+    PROMPTED_FOR_UNLOCK("Unlock prompt detected — click 'Unlock Drive' to send passphrase"),
+    SENDING_PASSPHRASE("Sending dm_crypt passphrase..."),
     WAITING_LOGIN("Passphrase sent — waiting for OS login prompt..."),
     DETACHING_VSP("Login prompt detected — detaching VSP cleanly..."),
-    UNLOCKED("NAS booted and unlocked"),
+    UNLOCKED("NAS drive unlocked — login prompt ready"),
     FAILED("Failed"),
     CANCELLED("Cancelled");
 
