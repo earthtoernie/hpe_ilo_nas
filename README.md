@@ -1,61 +1,32 @@
-# hpe_ilo_nas
-Repo of general bash scripts to run a server that runs on a hpe server and starts stuff with ilo control.
+# HPE iLO NAS Manager (JavaFX)
 
-## Manual iLO console workflow (SSH + power on + boot messages)
+A multi-module **Java 25 + JavaFX 25** desktop manager for an HPE ProLiant NAS (built and verified for **HPE iLO 5 / Redfish v1.20.0** on Ubuntu).
 
-These scripts automate the same steps below. If you want to do it manually, this is the flow.
+It replaces the original `expect` bash scripts (moved to [`archive/`](archive/)) with a hybrid architecture:
+- **HPE iLO Redfish (HTTPS + JSON)** for server status, POST/boot state, health, temperatures, fans, power draw, and clean power control (`On`, `GracefulShutdown`, `ForceRestart`, `ForceOff`).
+- **Pure-Java SSH VSP** (via JSch) for attaching to the Virtual Serial Port (`vsp`), streaming live boot console output, automatically answering `unlock disk dm_crypt-0:`, waiting for `login:`, and detaching cleanly (`ESC )`).
+- **Ubuntu GNOME Keyring (`libsecret-1.so.0`)** bound natively via Java 25's Foreign Function & Memory API — credentials are stored encrypted in Ubuntu's system keyring instead of plaintext files or CLI arguments.
+- **Selectable SSH Authentication**: choose between **SSH Key (`ssh-agent` / Ubuntu Keyring)**, **SSH Private Key File**, or **Password** directly in the UI.
 
-### 1) SSH to iLO
+## Project Layout
 
-Connect to iLO over SSH:
+```text
+hpe_ilo_nas/
+├── buildSrc/        # Shared Gradle convention plugins (Java 25 toolchain, JUnit 6, Logback)
+├── iloCore/         # Core backend module (RedfishClient, VspSession/VspAutomation, LibSecretStore, ConfigStore)
+├── nasGui/          # JavaFX 25 UI module (FXML, CSS, ViewFactory, MainWindowController)
+├── application/     # Runnable application launcher (MainNasGui)
+└── archive/         # Original bash/expect scripts
+```
+
+## Running the App
 
 ```bash
-ssh Administrator@ilo.cocaldomain
+./gradlew :application:run
 ```
 
-If prompted, enter the iLO SSH password (or configure SSH keys for the Administrator account).
+## Running Tests
 
-### 2) Power on the server
-
-At the iLO CLI prompt (typically looks like `/>hpiLO->`), run:
-
-```text
-power on
+```bash
+./gradlew test
 ```
-
-If the server is already on, iLO will report that and you can continue.
-
-### 3) Attach to the host console (VSP)
-
-From the same `/>hpiLO->` prompt:
-
-```text
-vsp
-```
-
-This drops you into the Virtual Serial Port (console). Once you’re in VSP, you should start seeing the host’s boot output (BIOS/UEFI, bootloader, kernel messages, etc.).
-
-### 4) Watch boot output / unlock dmcrypt (if applicable)
-
-If the OS volume is encrypted, you may see a prompt like:
-
-```text
-unlock disk dm_crypt-0:
-```
-
-Type the dmcrypt passphrase and press Enter. After unlock, boot continues. When you eventually see something like:
-
-```text
-login:
-```
-
-the OS has booted to a login prompt.
-
-### 5) Exit the VSP console
-
-To exit VSP back to the iLO prompt, the scripts use the standard escape sequence:
-
-- Press `Esc`
-- Then type `)` (Shift+9) and press Enter
-
-That returns you from VSP to the `/>hpiLO->` prompt.
