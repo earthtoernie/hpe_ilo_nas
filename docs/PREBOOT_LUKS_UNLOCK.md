@@ -1,6 +1,6 @@
 # Pre-Boot Initial OS LUKS Unlock via HPE iLO 5 SSH (`vsp`)
 
-> **Looking for step-by-step setup & daily usage instructions?** See **[USER_MANUAL.md](USER_MANUAL.md)** for the operator runbook, `/etc/default/grub` verification checklist, and troubleshooting table.
+> **Looking for step-by-step setup & daily usage instructions?** See **[USER_MANUAL.md](../USER_MANUAL.md)** for the operator runbook, `/etc/default/grub` verification checklist, and troubleshooting table.
 
 This technical guide explains how the **initial pre-boot OS drive LUKS unlock** works over HPE iLO 5 SSH Virtual Serial Port (`vsp`), how it is separated from post-boot secondary NAS storage disks, how missed prompts and serial buffers are handled on reconnect, and what Linux GRUB serial settings are required on modern Ubuntu (`dracut` + `systemd-cryptsetup`).
 

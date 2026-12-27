@@ -360,10 +360,12 @@ After adding `console=tty0 console=ttyS0,115200n8` to `/etc/default/grub` and ru
 
 ---
 
-## Related Technical Guides
+## Related Technical Guides (`docs/` & `internal/`)
 
-- **[PREBOOT_LUKS_UNLOCK.md](PREBOOT_LUKS_UNLOCK.md)** — Deep dive into HPE iLO 5 VSP buffering (`vsp log`), UEFI `ExitBootServices()` serial handoff, non-submitting `TAB` (`0x09`) missed-prompt detection, and atomic `ESC (` detaching.
-- **[KEYRING_GUIDE.md](KEYRING_GUIDE.md)** — Tutorial on Ubuntu GNOME Keyring, `libsecret-1.so.0`, `secret-tool`, Seahorse, and Java 25 Foreign Function & Memory (FFM) bindings.
-- **[GRADLE_UPGRADE.md](GRADLE_UPGRADE.md)** — Architecture notes on migrating from `buildSrc/` to Gradle 9 `build-logic/`, Version Catalogs, and Configuration Cache.
+- **[docs/README.md](docs/README.md)** — Full documentation directory index.
+- **[docs/SCRIPT_CONVENTIONS.md](docs/SCRIPT_CONVENTIONS.md)** — Filename token convention (`isadmin_hddkey1_hddsn1_hddsn2_hddkey2`), **`Scripts → Conventions Help / Describe`** decoder, universal `drives.env` variables, confirmation exit codes (`10`–`14`), and Toast notifications.
+- **[docs/DESKTOP_SMB_CLIENT.md](docs/DESKTOP_SMB_CLIENT.md)** — Mounting `//nas.localdomain/stuff` on your Ubuntu desktop workstation (`~/.smbcreds`, `vers=3.1.1`, and desktop mount/unmount scripts in **[internal/scripts/desktop-client/](internal/scripts/desktop-client/)**).
+- **[docs/PREBOOT_LUKS_UNLOCK.md](docs/PREBOOT_LUKS_UNLOCK.md)** — Deep dive into HPE iLO 5 VSP buffering (`vsp log`), UEFI `ExitBootServices()` serial handoff, non-submitting `TAB` (`0x09`) missed-prompt detection, and atomic `ESC (` detaching.
+- **[docs/KEYRING_GUIDE.md](docs/KEYRING_GUIDE.md)** — Tutorial on Ubuntu GNOME Keyring, `libsecret-1.so.0`, `secret-tool`, Seahorse, and Java 25 Foreign Function & Memory (FFM) bindings.
+- **[docs/GRADLE_UPGRADE.md](docs/GRADLE_UPGRADE.md)** — Architecture notes on migrating from `buildSrc/` to Gradle 9 `build-logic/`, Version Catalogs, and Configuration Cache.
 - **[internal/SERVER_SETUP.md](internal/SERVER_SETUP.md)** — Internal `nas.localdomain` server setup: required packages, `/etc/passwd` UIDs (`administrator=1000`, `nasuser=1001`), 3-drive LUKS topology, and active Samba `smb.conf`.
-- **[internal/SCRIPT_CONVENTION.md](internal/SCRIPT_CONVENTION.md)** — Specification for the modular **`Scripts → Open NAS Script Runner...` (`Ctrl+R`)** window, `@NAS-SCRIPT-META` headers, universal `drives.env` variables, confirmation status codes (`10`–`14`), and Toast notifications.

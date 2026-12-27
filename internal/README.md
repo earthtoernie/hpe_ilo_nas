@@ -1,16 +1,17 @@
-# Internal NAS Server Setup, Samba Config & Universal Script Convention
+# Internal NAS Server Setup, Samba Config & Script Assets
 
-This `internal/` directory captures the **host-specific server configuration** for `nas.localdomain` (**HPE ProLiant MicroServer Gen10 Plus**, **Ubuntu 26.04.1 LTS**) and the **Universal NAS Script Runner Convention**, kept separate from core HPE iLO / Redfish / VSP code (`iloCore`) so alternative server backends can be plugged into `scriptRunner`.
+This `internal/` directory holds the **host-specific server configuration** for `nas.localdomain` (**HPE ProLiant MicroServer Gen10 Plus**, **Ubuntu 26.04.1 LTS**), Samba configuration files, and both **remote NAS** and **local Ubuntu desktop client** scripts.
+
+For the maintained documentation collection, see **[../docs/README.md](../docs/README.md)**.
 
 ## Contents
 
-- **[SERVER_SETUP.md](SERVER_SETUP.md)** — Complete server build & rebuild reference:
-  - Required Ubuntu packages (`samba`, `cryptsetup`, `rsync`, `openssh-server`)
-  - Exact `/etc/passwd` & `/etc/group` accounts (`administrator` UID/GID `1000`, `nasuser` UID/GID `1001`) and Samba `tdbsam` setup (`smbpasswd -a nasuser`)
-  - Three-SSD Samsung 870 EVO LUKS storage topology (`dm_crypt-0` OS drive, `nasdrive` 4 TB primary SSD, `backupdrive` 4 TB mirror SSD) and `/mnt/{nasdrive,backupdrive}` mountpoints
-  - Samba `SMB3_11` setup, share definitions, and verification commands
-- **[SCRIPT_CONVENTION.md](SCRIPT_CONVENTION.md)** — Formal specification of the **`@NAS-SCRIPT-META`** header block, universal drive environment variables (`drives.env`), non-echoed SSH stdin `sudo` + LUKS credential delivery, and deterministic confirmation status codes (`10`–`14`, `20`–`25`).
-- **[samba/smb.conf](samba/smb.conf)** — Active `/etc/samba/smb.conf` running on `nas.localdomain` (with `[ubuntu_stuff]`, `[windows_backup]`, `[stuff]`, `[more_stuff]` shares and `server min protocol = SMB3_11`), alongside **[samba/_smb.conf](samba/_smb.conf)** (the pre-edit Ubuntu default backup from `/home/administrator/_smb.conf`).
-- **[scripts/original/](scripts/original/)** — Verbatim snapshot of the original `/home/administrator/*.sh` scripts prior to refactoring into the universal convention.
-- **[scripts/drives.env.example](scripts/drives.env.example)** — Universal drive environment configuration template (`~/.config/nas-scripts/drives.env` on the NAS host).
-- **[scripts/universal/](scripts/universal/)** — Universal convention-compliant scripts deployed to `/home/administrator/scripts/` (and bundled as resources inside the `scriptRunner` Gradle module).
+- **[SERVER_SETUP.md](SERVER_SETUP.md)** — Complete server build & rebuild reference (`administrator` UID `1000`, `nasuser` UID `1001`, 3-SSD Samsung 870 EVO LUKS topology, Samba `SMB3_11` setup).
+- **[SCRIPT_CONVENTION.md](SCRIPT_CONVENTION.md)** — Summary pointer to **[../docs/SCRIPT_CONVENTIONS.md](../docs/SCRIPT_CONVENTIONS.md)** covering filename capability tokens (`isadmin_hddkey1_hddsn1_hddsn2_hddkey2`), `drives.env`, and confirmation exit codes (`10`–`14`, `20`–`25`).
+- **[samba/smb.conf](samba/smb.conf)** & **[samba/_smb.conf](samba/_smb.conf)** — Active `/etc/samba/smb.conf` and pre-edit backup from `nas.localdomain`.
+- **[scripts/drives.env.example](scripts/drives.env.example)** — Universal drive environment template (`~/.config/nas-scripts/drives.env`).
+- **[scripts/original/](scripts/original/)** — Verbatim snapshot of the original `/home/administrator/*.sh` scripts on `nas.localdomain`.
+- **[scripts/universal/](scripts/universal/)** — Filename-convention NAS scripts deployed to `administrator@nas.localdomain:~/scripts/` (and bundled as classpath resources inside `scriptRunner`).
+- **[scripts/desktop-client/](scripts/desktop-client/)** — Local Ubuntu desktop workstation CIFS/SMB mount & unmount scripts:
+  - **[scripts/desktop-client/original/](scripts/desktop-client/original/)** — Original `mount-stuff.sh` and `unmount-stuff.sh` moved from the repository root.
+  - **[scripts/desktop-client/universal/](scripts/desktop-client/universal/)** — Convention-named `60_local_isadmin__mount-smb-stuff.sh` and `65_local_isadmin__unmount-smb-stuff.sh` (documented in **[../docs/DESKTOP_SMB_CLIENT.md](../docs/DESKTOP_SMB_CLIENT.md)**).

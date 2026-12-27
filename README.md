@@ -8,7 +8,7 @@ It replaces the original `expect` bash scripts (preserved in [`archive/`](archiv
 2. **Pre-Boot Initial OS Boot LUKS Unlock via iLO SSH (`vsp`)**: Pure-Java SSH VSP automation (JSch) that reclaims stale VSP locks (`stop /system1/oemHPE_vsp1`), detects both `dracut`/`systemd-cryptsetup` (`Please enter passphrase for disk ...`) and `initramfs-tools` (`unlock disk dm_crypt-0:`) prompts, probes quiet late-reattach sessions via non-submitting `TAB` (`0x09`), unlocks **only the primary OS boot SSD**, waits for real login readiness (`login:` / verified SSH auth past Ubuntu's early-boot `/run/nologin` window), and detaches atomically (`ESC (`).
 3. **Post-Boot NAS OS SSH Terminal (`administrator`)**: In-app interactive SSH terminal connecting to the booted NAS Linux OS (`administrator@nas.localdomain`) once Stage 3 finishes—with automatic `/run/nologin` boot-retry handling, automatic fallback to your stored Keyring password when no separate NAS password is set, command history, `Ctrl+C`, and a **`Mask Input`** toggle for `sudo` and unlocking **secondary NAS data drives**.
 4. **Native Ubuntu GNOME Keyring Vault (`libsecret-1.so.0`)**: Bound directly via Java 25's Foreign Function & Memory (FFM) API—all 10 connection & secret slots live encrypted in Ubuntu's `Login` keyring, managed from **`Secrets → Manage Connection & Secrets...`** (`Ctrl+K`) and **`Secrets → Keyring Storage Inspector...`**.
-5. **Modular NAS Custom Script Runner (`scriptRunner` + `Scripts` Menu / `Ctrl+R`)**: Pluggable `NasScriptBackend` engine kept separate from `iloCore` for system-specific post-boot operations—discovers universal `@NAS-SCRIPT-META` scripts in `~/scripts`, injects universal drive environment variables (`drives.env`), runs via double-click with non-echoed `sudo` + LUKS stdin credentials, confirms outcomes via deterministic status codes (`10`–`14`), and displays animated **Toast Notifications**.
+5. **Modular NAS Custom Script Runner (`scriptRunner` + `Scripts` Menu / `Ctrl+R`)**: Pluggable `NasScriptBackend` engine kept separate from `iloCore` for system-specific post-boot operations—parses capability tokens directly from script filenames (e.g. `20_isadmin_hddkey1_hddsn1_hddsn2_hddkey2__unlock-all-drives.sh`), includes an interactive **`Scripts → Describe Filename / Token Decoder...`**, injects universal drive environment variables (`HDD_SN1`, `HDD_SN2` / `drives.env`), confirms outcomes via status codes (`10`–`14`), and displays animated **Toast Notifications**.
 
 ---
 
@@ -53,11 +53,13 @@ curl -sk -u Administrator -X POST https://ilo.localdomain/redfish/v1/Systems/1/A
 ## Documentation & Guides
 
 - **[USER_MANUAL.md](USER_MANUAL.md)** — **Start here:** One-time NAS GRUB & iLO setup steps, verification commands, credential configuration, daily 4-step pipeline usage, verification checklist, and troubleshooting.
-- **[PREBOOT_LUKS_UNLOCK.md](PREBOOT_LUKS_UNLOCK.md)** — Technical deep dive into HPE iLO 5 VSP buffering (`vsp log`), UEFI `ExitBootServices()` → Linux `ttyS0` handoff, non-submitting `TAB` (`0x09`) missed-prompt detection, and `mpSSH` quirks.
-- **[KEYRING_GUIDE.md](KEYRING_GUIDE.md)** — Hands-on tutorial for Ubuntu GNOME Keyring, `libsecret`, `secret-tool` (CLI), *Passwords and Keys* (Seahorse GUI), and Java 25 FFM native bindings.
-- **[GRADLE_UPGRADE.md](GRADLE_UPGRADE.md)** — How and why this repo migrated from `buildSrc/` (`ff5a4a2`) to modern Gradle 9 (`build-logic/`, `libs.versions.toml`, Configuration Cache).
-- **[internal/SERVER_SETUP.md](internal/SERVER_SETUP.md)** — Host-specific Ubuntu Server, `/etc/passwd` UIDs (`administrator=1000`, `nasuser=1001`), 3-SSD LUKS topology, and Samba `SMB3_11` (`smb.conf`) setup guide.
-- **[internal/SCRIPT_CONVENTION.md](internal/SCRIPT_CONVENTION.md)** — Specification of the `@NAS-SCRIPT-META` header convention, universal `drives.env` variables, confirmation status codes (`10`–`14`, `20`–`25`), and Toast notifications.
+- **[docs/README.md](docs/README.md)** — **Documentation folder index**:
+  - **[docs/SCRIPT_CONVENTIONS.md](docs/SCRIPT_CONVENTIONS.md)** — Filename capability token convention (`isadmin_hddkey1_hddsn1_hddsn2_hddkey2`), interactive `Describe` decoder, `drives.env` variables, and confirmation exit codes (`10`–`14`, `20`–`25`).
+  - **[docs/DESKTOP_SMB_CLIENT.md](docs/DESKTOP_SMB_CLIENT.md)** — Ubuntu desktop CIFS/Samba (`SMB 3.1.1`) mount/unmount guide and `~/.smbcreds` setup.
+  - **[docs/SERVER_AND_SAMBA_SETUP.md](docs/SERVER_AND_SAMBA_SETUP.md)** & **[internal/SERVER_SETUP.md](internal/SERVER_SETUP.md)** — Host `/etc/passwd` UIDs (`administrator=1000`, `nasuser=1001`), 3-SSD LUKS topology, and active Samba `smb.conf`.
+  - **[docs/PREBOOT_LUKS_UNLOCK.md](docs/PREBOOT_LUKS_UNLOCK.md)** — Deep dive into HPE iLO 5 VSP buffering (`vsp log`), UEFI `ExitBootServices()` → Linux `ttyS0` handoff, non-submitting `TAB` (`0x09`) probing, and `mpSSH` quirks.
+  - **[docs/KEYRING_GUIDE.md](docs/KEYRING_GUIDE.md)** — Tutorial for Ubuntu GNOME Keyring, `libsecret`, `secret-tool`, Seahorse GUI, and Java 25 FFM native bindings.
+  - **[docs/GRADLE_UPGRADE.md](docs/GRADLE_UPGRADE.md)** — How and why this repo migrated from `buildSrc/` (`ff5a4a2`) to modern Gradle 9 (`build-logic/`, `libs.versions.toml`, Configuration Cache).
 
 ---
 
@@ -69,15 +71,13 @@ hpe_ilo_nas/
 │   └── libs.versions.toml   # Centralized Gradle Version Catalog
 ├── build-logic/             # Included build with convention plugins (nas.java-common, nas.java-library, nas.javafx)
 ├── iloCore/                 # Core iLO/Redfish/VSP/SSH/Keyring backend module (zero host-script coupling)
-├── scriptRunner/            # Pluggable host Script Runner SPI + Ubuntu LUKS/Samba/Rsync @NAS-SCRIPT-META backend
-├── nasGui/                  # JavaFX 25 UI module (MainWindow, SecretsWindow, ScriptRunnerWindow, ToastManager, CSS)
+├── scriptRunner/            # Pluggable host Script Runner SPI + filename-token parser/Describe engine
+├── nasGui/                  # JavaFX 25 UI module (MainWindow, SecretsWindow, ScriptRunnerWindow, Conventions/Describe UI, Toasts)
 ├── application/             # Runnable application launcher (MainNasGui)
-├── internal/                # Server setup docs (UIDs, Samba smb.conf), @NAS-SCRIPT-META spec, original & universal scripts
+├── docs/                    # Maintained technical & convention documentation folder
+├── internal/                # Server setup docs (UIDs, Samba smb.conf), remote NAS & desktop client scripts
 ├── archive/                 # Original iLO expect/bash scripts
-├── USER_MANUAL.md           # Operator manual, one-time server setup, verification checklist & troubleshooting
-├── PREBOOT_LUKS_UNLOCK.md   # Deep dive on HPE iLO 5 VSP buffering, TAB/Enter probing, and GRUB ttyS0 setup
-├── KEYRING_GUIDE.md         # Tutorial for libsecret, secret-tool CLI, Seahorse GUI, and Java 25 FFM keyring
-└── GRADLE_UPGRADE.md        # Guide explaining the buildSrc -> Gradle 9 build-logic migration & why
+└── USER_MANUAL.md           # Operator manual, one-time server setup, verification checklist & troubleshooting
 ```
 
 ## Quick Start

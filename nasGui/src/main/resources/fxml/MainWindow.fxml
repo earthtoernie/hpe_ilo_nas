@@ -87,6 +87,14 @@
                                     <MenuItem disable="true" mnemonicParsing="false" text="(Open Script Runner or Refresh while NAS is online)"/>
                                 </items>
                             </Menu>
+                            <Menu fx:id="describeScriptsSubMenu" mnemonicParsing="false" text="Describe Host Script">
+                                <items>
+                                    <MenuItem disable="true" mnemonicParsing="false" text="(Open Script Runner or Refresh while NAS is online)"/>
+                                </items>
+                            </Menu>
+                            <SeparatorMenuItem/>
+                            <MenuItem mnemonicParsing="false" onAction="#openScriptConventionsHelpAction" text="Conventions Help (Filename Tokens)..."/>
+                            <MenuItem mnemonicParsing="false" onAction="#openScriptDescribeAction" text="Describe Filename / Token Decoder..."/>
                         </items>
                     </Menu>
                     <Menu mnemonicParsing="false" text="Help">

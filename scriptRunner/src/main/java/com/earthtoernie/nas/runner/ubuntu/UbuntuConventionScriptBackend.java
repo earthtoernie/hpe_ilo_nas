@@ -4,6 +4,7 @@ import com.earthtoernie.ilo.ssh.AnsiStreamSanitizer;
 import com.earthtoernie.ilo.ssh.SshConnectionConfig;
 import com.earthtoernie.ilo.ssh.SshSessionFactory;
 import com.earthtoernie.nas.runner.config.RunnerProfileConfig;
+import com.earthtoernie.nas.runner.model.ConventionToken;
 import com.earthtoernie.nas.runner.model.DriveLockStatus;
 import com.earthtoernie.nas.runner.model.RemoteScriptDescriptor;
 import com.earthtoernie.nas.runner.model.RunnerSecrets;
@@ -35,6 +36,18 @@ public class UbuntuConventionScriptBackend implements NasScriptBackend {
 
     public static final List<String> BUNDLED_SCRIPT_FILES = List.of(
             "_lib_nas.sh",
+            "10_isadmin_hddkey1_hddsn1__unlock-nasdrive.sh",
+            "15_isadmin_hddkey2_hddsn2__unlock-backupdrive.sh",
+            "20_isadmin_hddkey1_hddsn1_hddsn2_hddkey2__unlock-all-drives.sh",
+            "30_isadmin_hddsn1_hddsn2_confirm__rsync-stuff.sh",
+            "31_isadmin_hddsn1_hddsn2_confirm__rsync-ubuntu-stuff.sh",
+            "32_isadmin_hddsn1_hddsn2_confirm__rsync-windows-backup.sh",
+            "40_isadmin_hddsn2__unmount-backupdrive.sh",
+            "45_isadmin_hddsn1_confirm__unmount-nasdrive.sh",
+            "50_isadmin_hddsn1_hddsn2_confirm__lock-all-drives.sh"
+    );
+
+    private static final List<String> LEGACY_PRE_CONVENTION_FILES = List.of(
             "10_unlock_nasdrive.sh",
             "15_unlock_backupdrive.sh",
             "20_unlock_all_drives.sh",
@@ -202,9 +215,16 @@ public class UbuntuConventionScriptBackend implements NasScriptBackend {
             if (onLog != null) {
                 onLog.accept("Writing ~/.config/nas-scripts/drives.env and preparing " + dir + "...");
             }
+            StringBuilder cleanupLegacy = new StringBuilder();
+            for (String oldName : LEGACY_PRE_CONVENTION_FILES) {
+                String oldPath = dir.endsWith("/") ? dir + oldName : dir + "/" + oldName;
+                cleanupLegacy.append("rm -f ").append(shQuote(oldPath)).append("; ");
+            }
+
             runOnSession(session,
                     "mkdir -p \"$HOME/.config/nas-scripts\" " + shQuote(dir)
-                            + " && cat > \"$HOME/.config/nas-scripts/drives.env\""
+                            + " && " + cleanupLegacy
+                            + "cat > \"$HOME/.config/nas-scripts/drives.env\""
                             + " && chmod 600 \"$HOME/.config/nas-scripts/drives.env\"",
                     profile.toDrivesEnvFileContent().getBytes(StandardCharsets.UTF_8),
                     15_000);
@@ -292,11 +312,15 @@ public class UbuntuConventionScriptBackend implements NasScriptBackend {
             OutputStream stdin = channel.getOutputStream();
             channel.connect(sshConfig.connectTimeoutMs());
 
-            // Deliver secrets over non-echoed stdin pipe and close stdin cleanly
+            // Deliver secrets over non-echoed stdin pipe in exact filename token order and close stdin
             if (script.needsSudo()) {
                 stdin.write((secrets.sudoPassword() + "\n").getBytes(StandardCharsets.UTF_8));
             }
-            if (script.needsLuks()) {
+            if (!script.luksKeyOrder().isEmpty()) {
+                for (ConventionToken keyTok : script.luksKeyOrder()) {
+                    stdin.write((secrets.luksPassphraseFor(keyTok) + "\n").getBytes(StandardCharsets.UTF_8));
+                }
+            } else if (script.needsLuks()) {
                 stdin.write((secrets.luksPassphrase() + "\n").getBytes(StandardCharsets.UTF_8));
             }
             stdin.flush();

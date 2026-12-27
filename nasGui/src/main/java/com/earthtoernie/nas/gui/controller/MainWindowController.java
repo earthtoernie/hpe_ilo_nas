@@ -156,6 +156,7 @@ public class MainWindowController extends BaseController implements Initializabl
     @FXML private Button probeButton;
     @FXML private Button testSshButton;
     @FXML private Menu discoveredScriptsSubMenu;
+    @FXML private Menu describeScriptsSubMenu;
 
     // Center Tabs
     @FXML private TabPane mainTabPane;
@@ -1373,6 +1374,22 @@ public class MainWindowController extends BaseController implements Initializabl
     }
 
     @FXML
+    void openScriptConventionsHelpAction(ActionEvent event) {
+        getViewFactory().getScriptRunnerWindow().updateConnectionState(
+                currentConfig, currentCredentials, fallbackRedfishHostName());
+        getViewFactory().getScriptRunnerWindow().showConventionsHelp(
+                getViewFactory().getPrimaryStage(), 0, null);
+    }
+
+    @FXML
+    void openScriptDescribeAction(ActionEvent event) {
+        getViewFactory().getScriptRunnerWindow().updateConnectionState(
+                currentConfig, currentCredentials, fallbackRedfishHostName());
+        getViewFactory().getScriptRunnerWindow().showConventionsHelp(
+                getViewFactory().getPrimaryStage(), 1, null);
+    }
+
+    @FXML
     void refreshHostScriptsMenuAction(ActionEvent event) {
         getViewFactory().getScriptRunnerWindow().setOnScriptsUpdatedCallback(this::rebuildDiscoveredScriptsMenu);
         getViewFactory().getScriptRunnerWindow().refreshScriptsInBackground(
@@ -1388,10 +1405,18 @@ public class MainWindowController extends BaseController implements Initializabl
             return;
         }
         discoveredScriptsSubMenu.getItems().clear();
+        if (describeScriptsSubMenu != null) {
+            describeScriptsSubMenu.getItems().clear();
+        }
         if (scripts == null || scripts.isEmpty()) {
-            MenuItem none = new MenuItem("(No @NAS-SCRIPT-META scripts found in ~/scripts)");
+            MenuItem none = new MenuItem("(No convention scripts found in ~/scripts)");
             none.setDisable(true);
             discoveredScriptsSubMenu.getItems().add(none);
+            if (describeScriptsSubMenu != null) {
+                MenuItem noneDesc = new MenuItem("(No convention scripts found in ~/scripts)");
+                noneDesc.setDisable(true);
+                describeScriptsSubMenu.getItems().add(noneDesc);
+            }
             return;
         }
         for (RemoteScriptDescriptor script : scripts) {
@@ -1404,6 +1429,17 @@ public class MainWindowController extends BaseController implements Initializabl
                     script
             ));
             discoveredScriptsSubMenu.getItems().add(item);
+
+            if (describeScriptsSubMenu != null) {
+                MenuItem descItem = new MenuItem("Describe: " + script.fileName());
+                descItem.setOnAction(e -> {
+                    getViewFactory().getScriptRunnerWindow().updateConnectionState(
+                            currentConfig, currentCredentials, fallbackRedfishHostName());
+                    getViewFactory().getScriptRunnerWindow().showConventionsHelp(
+                            getViewFactory().getPrimaryStage(), 1, script);
+                });
+                describeScriptsSubMenu.getItems().add(descItem);
+            }
         }
     }
 

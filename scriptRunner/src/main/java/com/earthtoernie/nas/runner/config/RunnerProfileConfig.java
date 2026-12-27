@@ -57,12 +57,19 @@ public record RunnerProfileConfig(
     public Map<String, String> toEnvMap() {
         Map<String, String> env = new LinkedHashMap<>();
         env.put("NAS_RUNNER_PROTOCOL", "1");
+        env.put("HDD_SN1", dataDriveDevice);
+        env.put("HDD_MAPPER1", dataDriveMapper);
+        env.put("HDD_MOUNT1", dataDriveMount);
         env.put("NAS_DATA_DRIVE", dataDriveDevice);
         env.put("NAS_DATA_MAPPER", dataDriveMapper);
         env.put("NAS_DATA_MOUNT", dataDriveMount);
+        env.put("HDD_SN2", backupDriveDevice);
+        env.put("HDD_MAPPER2", backupDriveMapper);
+        env.put("HDD_MOUNT2", backupDriveMount);
         env.put("NAS_BACKUP_DRIVE", backupDriveDevice);
         env.put("NAS_BACKUP_MAPPER", backupDriveMapper);
         env.put("NAS_BACKUP_MOUNT", backupDriveMount);
+        env.put("SMB_USER", sambaUser);
         env.put("NAS_SAMBA_USER", sambaUser);
         return env;
     }
@@ -71,12 +78,19 @@ public record RunnerProfileConfig(
         return "# Universal NAS Drive Environment Configuration (~/.config/nas-scripts/drives.env)\n"
                 + "# Managed by HPE iLO NAS Manager Script Runner\n\n"
                 + "NAS_DATA_DRIVE=\"" + escapeDoubleQuotes(dataDriveDevice) + "\"\n"
+                + "HDD_SN1=\"$NAS_DATA_DRIVE\"\n"
                 + "NAS_DATA_MAPPER=\"" + escapeDoubleQuotes(dataDriveMapper) + "\"\n"
-                + "NAS_DATA_MOUNT=\"" + escapeDoubleQuotes(dataDriveMount) + "\"\n\n"
+                + "HDD_MAPPER1=\"$NAS_DATA_MAPPER\"\n"
+                + "NAS_DATA_MOUNT=\"" + escapeDoubleQuotes(dataDriveMount) + "\"\n"
+                + "HDD_MOUNT1=\"$NAS_DATA_MOUNT\"\n\n"
                 + "NAS_BACKUP_DRIVE=\"" + escapeDoubleQuotes(backupDriveDevice) + "\"\n"
+                + "HDD_SN2=\"$NAS_BACKUP_DRIVE\"\n"
                 + "NAS_BACKUP_MAPPER=\"" + escapeDoubleQuotes(backupDriveMapper) + "\"\n"
-                + "NAS_BACKUP_MOUNT=\"" + escapeDoubleQuotes(backupDriveMount) + "\"\n\n"
-                + "NAS_SAMBA_USER=\"" + escapeDoubleQuotes(sambaUser) + "\"\n";
+                + "HDD_MAPPER2=\"$NAS_BACKUP_MAPPER\"\n"
+                + "NAS_BACKUP_MOUNT=\"" + escapeDoubleQuotes(backupDriveMount) + "\"\n"
+                + "HDD_MOUNT2=\"$NAS_BACKUP_MOUNT\"\n\n"
+                + "NAS_SAMBA_USER=\"" + escapeDoubleQuotes(sambaUser) + "\"\n"
+                + "SMB_USER=\"$NAS_SAMBA_USER\"\n";
     }
 
     public static RunnerProfileConfig mergeFromDrivesEnvText(RunnerProfileConfig base, String envFileText) {
@@ -106,13 +120,27 @@ public record RunnerProfileConfig(
             String key = line.substring(0, eq).trim();
             String val = unquote(line.substring(eq + 1).trim());
             switch (key) {
-                case "NAS_DATA_DRIVE" -> dataDrive = val;
-                case "NAS_DATA_MAPPER" -> dataMapper = val;
-                case "NAS_DATA_MOUNT" -> dataMount = val;
-                case "NAS_BACKUP_DRIVE" -> backupDrive = val;
-                case "NAS_BACKUP_MAPPER" -> backupMapper = val;
-                case "NAS_BACKUP_MOUNT" -> backupMount = val;
-                case "NAS_SAMBA_USER" -> sambaUser = val;
+                case "NAS_DATA_DRIVE", "HDD_SN1" -> {
+                    if (!val.startsWith("$")) dataDrive = val;
+                }
+                case "NAS_DATA_MAPPER", "HDD_MAPPER1" -> {
+                    if (!val.startsWith("$")) dataMapper = val;
+                }
+                case "NAS_DATA_MOUNT", "HDD_MOUNT1" -> {
+                    if (!val.startsWith("$")) dataMount = val;
+                }
+                case "NAS_BACKUP_DRIVE", "HDD_SN2" -> {
+                    if (!val.startsWith("$")) backupDrive = val;
+                }
+                case "NAS_BACKUP_MAPPER", "HDD_MAPPER2" -> {
+                    if (!val.startsWith("$")) backupMapper = val;
+                }
+                case "NAS_BACKUP_MOUNT", "HDD_MOUNT2" -> {
+                    if (!val.startsWith("$")) backupMount = val;
+                }
+                case "NAS_SAMBA_USER", "SMB_USER" -> {
+                    if (!val.startsWith("$")) sambaUser = val;
+                }
             }
         }
         return new RunnerProfileConfig(

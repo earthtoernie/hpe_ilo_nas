@@ -1,7 +1,10 @@
 package com.earthtoernie.nas.runner.ubuntu;
 
+import com.earthtoernie.nas.runner.config.RunnerProfileConfig;
+import com.earthtoernie.nas.runner.model.ConventionToken;
 import com.earthtoernie.nas.runner.model.RemoteScriptDescriptor;
 import com.earthtoernie.nas.runner.model.ScriptCategory;
+import com.earthtoernie.nas.runner.model.ScriptDescriptionReport;
 import com.earthtoernie.nas.runner.model.ScriptExitCode;
 import com.earthtoernie.nas.runner.model.TargetDrive;
 import org.junit.jupiter.api.Test;
@@ -17,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class ScriptHeaderParserTest {
 
     @Test
-    void parsesAllBundledUniversalConventionScriptsAndIgnoresHelperLibrary() throws Exception {
+    void parsesAllBundledFilenameConventionScriptsAndIgnoresHelperLibrary() throws Exception {
         List<RemoteScriptDescriptor> parsed = new ArrayList<>();
 
         for (String fileName : UbuntuConventionScriptBackend.BUNDLED_SCRIPT_FILES) {
@@ -31,9 +34,9 @@ class ScriptHeaderParserTest {
                         content
                 );
                 if ("_lib_nas.sh".equals(fileName)) {
-                    assertTrue(opt.isEmpty(), "_lib_nas.sh has no @NAS-SCRIPT-META and must stay hidden from menu");
+                    assertTrue(opt.isEmpty(), "_lib_nas.sh starts with '_' and must stay hidden from menu");
                 } else {
-                    assertTrue(opt.isPresent(), "Expected valid @NAS-SCRIPT-META in " + fileName);
+                    assertTrue(opt.isPresent(), "Expected valid convention descriptor for " + fileName);
                     parsed.add(opt.get());
                 }
             }
@@ -42,12 +45,52 @@ class ScriptHeaderParserTest {
         assertEquals(9, parsed.size());
 
         RemoteScriptDescriptor first = parsed.getFirst();
-        assertEquals("unlock-nas-drive", first.id());
+        assertEquals("unlock-nasdrive", first.id());
         assertEquals(ScriptCategory.UNLOCK, first.category());
         assertEquals(TargetDrive.NAS_DATA, first.targetDrive());
         assertTrue(first.needsSudo());
         assertTrue(first.needsLuks());
-        assertEquals(List.of("NAS_DATA_DRIVE", "NAS_DATA_MAPPER", "NAS_DATA_MOUNT"), first.requiredEnvVars());
+        assertEquals(List.of(ConventionToken.ISADMIN, ConventionToken.HDDKEY1, ConventionToken.HDDSN1),
+                first.conventionTokens());
+        assertEquals(List.of(ConventionToken.HDDKEY1), first.luksKeyOrder());
+
+        // Verify the dual-drive unlock script with "isadmin_hddkey1_hddsn1_hddsn2_hddkey2"
+        RemoteScriptDescriptor dualUnlock = parsed.get(2);
+        assertEquals("20_isadmin_hddkey1_hddsn1_hddsn2_hddkey2__unlock-all-drives.sh", dualUnlock.fileName());
+        assertEquals(
+                List.of(ConventionToken.ISADMIN, ConventionToken.HDDKEY1, ConventionToken.HDDSN1,
+                        ConventionToken.HDDSN2, ConventionToken.HDDKEY2),
+                dualUnlock.conventionTokens()
+        );
+        assertEquals(List.of(ConventionToken.HDDKEY1, ConventionToken.HDDKEY2), dualUnlock.luksKeyOrder());
+        assertEquals(TargetDrive.ALL, dualUnlock.targetDrive());
+    }
+
+    @Test
+    void parsesAndDescribesPureFilenameWithoutCommentHeaders() {
+        String sample = "isadmin_hddkey1_hddsn1_hddsn2_hddkey2_unlock_both.sh";
+        Optional<RemoteScriptDescriptor> opt = ScriptHeaderParser.parseDescriptor(
+                "/home/administrator/scripts/" + sample, sample, "#!/bin/bash\necho hi\n");
+        assertTrue(opt.isPresent());
+        RemoteScriptDescriptor d = opt.get();
+        assertEquals("Unlock Both", d.name());
+        assertEquals(ScriptCategory.UNLOCK, d.category());
+        assertTrue(d.needsSudo());
+        assertEquals(List.of(ConventionToken.HDDKEY1, ConventionToken.HDDKEY2), d.luksKeyOrder());
+
+        ScriptDescriptionReport report = ScriptHeaderParser.describeFilename(
+                "isadmin_hddkey1_hddsn1_hddsn2_hddkey2",
+                null,
+                RunnerProfileConfig.defaults()
+        );
+        assertEquals(5, report.recognizedTokens().size());
+        assertEquals(3, report.stdinLinesInOrder().size());
+        String formatted = report.formatFullExplanation();
+        assertTrue(formatted.contains("isadmin"));
+        assertTrue(formatted.contains("hddkey1"));
+        assertTrue(formatted.contains("hddkey2"));
+        assertTrue(formatted.contains("HDD_SN1"));
+        assertTrue(formatted.contains("HDD_SN2"));
     }
 
     @Test

@@ -86,8 +86,8 @@ All three internal drives are **Samsung SSD 870 EVO** units. Because Linux `/dev
 | Role | Capacity | `/dev/disk/by-id/...` Path | LUKS UUID | Mapper Name | Mount Point | Unlocked When |
 | --- | --- | --- | --- | --- | --- | --- |
 | **OS Boot SSD** | `250 GB` (`sdc3`) | `ata-Samsung_SSD_870_EVO_250GB_<OS_SSD_SERIAL>-part3` | `<OS_LUKS_UUID>` | `dm_crypt-0` → LVM `ubuntu--vg-ubuntu--lv` | `/` | **Pre-boot** via HPE iLO 5 SSH `vsp` (Pipeline Step 3) |
-| **Primary NAS Data SSD** (`NAS_DATA_DRIVE`) | `4 TB` (`sda`) | `ata-Samsung_SSD_870_EVO_4TB_<PRIMARY_SSD_SERIAL>` | `<PRIMARY_LUKS_UUID>` | `nasdrive` | `/mnt/nasdrive` | **Post-boot** via Script Runner (`10_unlock_nasdrive.sh`) |
-| **Backup NAS Data SSD** (`NAS_BACKUP_DRIVE`) | `4 TB` (`sdb`) | `ata-Samsung_SSD_870_EVO_4TB_<BACKUP_SSD_SERIAL>` | `<BACKUP_LUKS_UUID>` | `backupdrive` | `/mnt/backupdrive` | **Post-boot** via Script Runner (`15_unlock_backupdrive.sh`) |
+| **Primary NAS Data SSD** (`HDD_SN1` / `NAS_DATA_DRIVE`) | `4 TB` (`sda`) | `ata-Samsung_SSD_870_EVO_4TB_<PRIMARY_SSD_SERIAL>` | `<PRIMARY_LUKS_UUID>` | `nasdrive` | `/mnt/nasdrive` | **Post-boot** via Script Runner (`10_isadmin_hddkey1_hddsn1__unlock-nasdrive.sh`) |
+| **Backup NAS Data SSD** (`HDD_SN2` / `NAS_BACKUP_DRIVE`) | `4 TB` (`sdb`) | `ata-Samsung_SSD_870_EVO_4TB_<BACKUP_SSD_SERIAL>` | `<BACKUP_LUKS_UUID>` | `backupdrive` | `/mnt/backupdrive` | **Post-boot** via Script Runner (`15_isadmin_hddkey2_hddsn2__unlock-backupdrive.sh`) |
 
 *(Note: Both secondary 4 TB LUKS SSDs are intentionally **omitted** from `/etc/crypttab` and `/etc/fstab` so the OS boots unattended after Stage 3 unlocks `dm_crypt-0`, and data drives remain encrypted at rest until unlocked on demand.)*
 
@@ -174,6 +174,6 @@ smbclient -L //localhost -U nasuser
 
 ## 5. Script Layout on `nas.localdomain`
 
-- **`/home/administrator/.config/nas-scripts/drives.env`**: Holds the hardware-specific `/dev/disk/by-id/...` variables (`NAS_DATA_DRIVE`, `NAS_BACKUP_DRIVE`, mapper names, and mountpoints) so scripts remain 100% hardware-agnostic.
-- **`/home/administrator/scripts/`**: Houses the convention-compliant universal scripts (`10_unlock_nasdrive.sh`, `15_unlock_backupdrive.sh`, `20_unlock_all_drives.sh`, `30_rsync_stuff.sh`, `31_rsync_ubuntu_stuff.sh`, `32_rsync_windows_backup.sh`, `40_unmount_backupdrive.sh`, `45_unmount_nasdrive.sh`, `50_lock_all_drives.sh`), discovered automatically by the JavaFX **NAS Script Runner**.
+- **`/home/administrator/.config/nas-scripts/drives.env`**: Holds the hardware-specific `/dev/disk/by-id/...` variables (`HDD_SN1` / `NAS_DATA_DRIVE`, `HDD_SN2` / `NAS_BACKUP_DRIVE`, mapper names, and mountpoints) so scripts remain 100% hardware-agnostic.
+- **`/home/administrator/scripts/`**: Houses the filename-convention universal scripts (`10_isadmin_hddkey1_hddsn1__unlock-nasdrive.sh`, `15_isadmin_hddkey2_hddsn2__unlock-backupdrive.sh`, `20_isadmin_hddkey1_hddsn1_hddsn2_hddkey2__unlock-all-drives.sh`, `30_isadmin_hddsn1_hddsn2_confirm__rsync-stuff.sh`, `31_isadmin_hddsn1_hddsn2_confirm__rsync-ubuntu-stuff.sh`, `32_isadmin_hddsn1_hddsn2_confirm__rsync-windows-backup.sh`, `40_isadmin_hddsn2__unmount-backupdrive.sh`, `45_isadmin_hddsn1_confirm__unmount-nasdrive.sh`, `50_isadmin_hddsn1_hddsn2_confirm__lock-all-drives.sh`), discovered automatically by the JavaFX **NAS Script Runner** (documented in **[../docs/SCRIPT_CONVENTIONS.md](../docs/SCRIPT_CONVENTIONS.md)**).
 - **`/home/administrator/scripts_archive/`**: Preserves the original pre-refactor scripts (`mountme_nasdrive.sh`, `mountme_backupdrive.sh`, `unmountme_nasdrive.sh`, `rsync_*.sh`), also archived in **[internal/scripts/original/](scripts/original/)**.

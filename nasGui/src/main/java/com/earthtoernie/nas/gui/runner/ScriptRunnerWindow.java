@@ -77,6 +77,7 @@ public class ScriptRunnerWindow {
     });
 
     private final ObservableList<RemoteScriptDescriptor> discoveredScripts = FXCollections.observableArrayList();
+    private final ScriptConventionsHelpWindow conventionsHelpWindow = new ScriptConventionsHelpWindow();
     private final AtomicBoolean running = new AtomicBoolean(false);
     private final AtomicBoolean cancelRequested = new AtomicBoolean(false);
 
@@ -126,6 +127,13 @@ public class ScriptRunnerWindow {
 
     public ObservableList<RemoteScriptDescriptor> getDiscoveredScripts() {
         return discoveredScripts;
+    }
+
+    public void showConventionsHelp(Stage activeOwner, int tabIndex, RemoteScriptDescriptor scriptToDescribe) {
+        this.ownerStage = activeOwner;
+        currentProfile = readProfileFromFields();
+        Stage parent = (stage != null && stage.isShowing()) ? stage : activeOwner;
+        conventionsHelpWindow.show(parent, tabIndex, List.copyOf(discoveredScripts), scriptToDescribe, currentProfile);
     }
 
     public void updateConnectionState(NasConfig config, NasCredentials credentials, String fallbackHost) {
@@ -238,6 +246,10 @@ public class ScriptRunnerWindow {
         deployButton.getStyleClass().add("secondary-action-button");
         deployButton.setOnAction(e -> deployBundledScriptsAsync());
 
+        Button conventionsBtn = new Button("? Conventions");
+        conventionsBtn.getStyleClass().add("secondary-action-button");
+        conventionsBtn.setOnAction(e -> showConventionsHelp(ownerStage, 0, null));
+
         cancelButton = new Button("Cancel");
         cancelButton.getStyleClass().add("danger-action-button");
         cancelButton.setDisable(true);
@@ -245,7 +257,7 @@ public class ScriptRunnerWindow {
 
         titleBar.getChildren().addAll(
                 titleLabel, targetHostLabel, backendCombo, topSpacer,
-                confirmPromptsCheckBox, refreshButton, deployButton, cancelButton
+                confirmPromptsCheckBox, refreshButton, deployButton, conventionsBtn, cancelButton
         );
 
         // Dual Drive Live Status Cards
@@ -281,6 +293,12 @@ public class ScriptRunnerWindow {
         listTitle.getStyleClass().add("section-header");
         Region listSpacer = new Region();
         HBox.setHgrow(listSpacer, Priority.ALWAYS);
+        Button describeSelectedBtn = new Button("Describe");
+        describeSelectedBtn.getStyleClass().add("secondary-action-button");
+        describeSelectedBtn.setOnAction(e -> {
+            RemoteScriptDescriptor sel = scriptListView.getSelectionModel().getSelectedItem();
+            showConventionsHelp(ownerStage, 1, sel);
+        });
         runSelectedButton = new Button("▶ Run Selected");
         runSelectedButton.getStyleClass().add("primary-action-button");
         runSelectedButton.setOnAction(e -> {
@@ -289,7 +307,7 @@ public class ScriptRunnerWindow {
                 executeScriptWithConfirmation(sel);
             }
         });
-        listHeader.getChildren().addAll(listTitle, listSpacer, runSelectedButton);
+        listHeader.getChildren().addAll(listTitle, listSpacer, describeSelectedBtn, runSelectedButton);
 
         scriptListView = new ListView<>(discoveredScripts);
         scriptListView.getStyleClass().add("script-list-view");
@@ -410,7 +428,7 @@ public class ScriptRunnerWindow {
         backupMapperField = new TextField(currentProfile.backupDriveMapper());
         backupMountField = new TextField(currentProfile.backupDriveMount());
 
-        grid.add(new Label("NAS_DATA_DRIVE:"), 0, 0);
+        grid.add(new Label("HDD_SN1 (Data):"), 0, 0);
         grid.add(dataDriveField, 1, 0);
         grid.add(new Label("Mapper / Mount:"), 2, 0);
         HBox dataMapMnt = new HBox(6.0, dataMapperField, dataMountField);
@@ -418,7 +436,7 @@ public class ScriptRunnerWindow {
         HBox.setHgrow(dataMountField, Priority.ALWAYS);
         grid.add(dataMapMnt, 3, 0);
 
-        grid.add(new Label("NAS_BACKUP_DRIVE:"), 0, 1);
+        grid.add(new Label("HDD_SN2 (Backup):"), 0, 1);
         grid.add(backupDriveField, 1, 1);
         grid.add(new Label("Mapper / Mount:"), 2, 1);
         HBox backupMapMnt = new HBox(6.0, backupMapperField, backupMountField);
@@ -817,6 +835,7 @@ public class ScriptRunnerWindow {
     public void closeIfOpen() {
         cancelRequested.set(true);
         executor.shutdownNow();
+        conventionsHelpWindow.closeIfOpen();
         if (stage != null) {
             stage.close();
         }
@@ -855,13 +874,11 @@ public class ScriptRunnerWindow {
             descLbl.getStyleClass().add("hint-label");
             descLbl.setWrapText(true);
 
-            StringBuilder meta = new StringBuilder();
-            if (item.needsSudo()) meta.append("sudo: administrator  ");
-            if (item.needsLuks()) meta.append("·  LUKS: Keyring  ");
+            String meta = "tokens: " + item.tokenSummaryBadge();
             if (!item.requiredEnvVars().isEmpty()) {
-                meta.append("·  env: ").append(String.join(", ", item.requiredEnvVars()));
+                meta += "  ·  env: " + String.join(", ", item.requiredEnvVars());
             }
-            Label metaLbl = new Label(meta.toString().trim());
+            Label metaLbl = new Label(meta);
             metaLbl.getStyleClass().add("script-card-meta");
 
             VBox box = new VBox(3.0, row1, descLbl, metaLbl);
