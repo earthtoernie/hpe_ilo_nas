@@ -38,11 +38,13 @@ class ConfigStoreTest {
     }
 
     @Test
-    void readsLegacyRememberIloPasswordProperty(@TempDir Path tempDir) throws Exception {
+    void readsLegacyRememberIloPasswordPropertyAndMigratesOldUnlockPrompt(@TempDir Path tempDir) throws Exception {
         Path file = tempDir.resolve("legacy-config.properties");
         Files.writeString(file, """
                 ilo.host=192.168.1.99
                 ilo.username=Administrator
+                vsp.unlockPrompt=unlock disk dm_crypt-0:
+                vsp.loginReady=login:
                 keyring.rememberIloPassword=false
                 keyring.rememberDmCryptPassphrase=true
                 """);
@@ -50,6 +52,10 @@ class ConfigStoreTest {
         ConfigStore store = new ConfigStore(file);
         NasConfig loaded = store.load();
         assertEquals("192.168.1.99", loaded.iloHost());
+        assertEquals("", loaded.unlockPromptPattern());
+        assertEquals("Please enter passphrase for disk", loaded.effectiveUnlockPromptPattern());
+        assertEquals("", loaded.loginReadyPattern());
+        assertEquals("login:", loaded.effectiveLoginReadyPattern());
         assertFalse(loaded.rememberIloCredentials());
         assertTrue(loaded.rememberSshCredentials());
         assertTrue(loaded.rememberDmCryptPassphrase());

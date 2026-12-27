@@ -24,7 +24,7 @@ gnome-keyring-daemon    (System daemon unlocked automatically when you log into 
 Key concepts:
 - **Collections**: Keyrings that hold items. The `"default"` collection is normally your **Login** keyring, which unlocks automatically when you sign into Ubuntu.
 - **Attributes (Key–Value Pairs)**: Every stored secret is tagged with metadata attributes (for example: `application`, `host`, `username`, `secret_type`). You look up or delete secrets by matching those attributes—not by a single flat filename.
-- **Label**: A human-readable name displayed in the GUI (e.g., `HPE iLO Password (administrator@ilo.localdomain)`).
+- **Label**: A human-readable name displayed in the GUI (e.g., `HPE iLO NAS — iLO Login / Redfish Password`).
 - **Schema**: A namespace string (e.g., `com.earthtoernie.hpeilonas`) declaring the attribute names an application uses.
 
 ---
@@ -71,7 +71,7 @@ secret-tool lookup application demo-tutorial host nas-demo.local username testus
 Expected output:
 
 ```text
-s
+MyDummyPass123!
 ```
 
 You can also capture it safely in a shell variable when scripting:
@@ -248,7 +248,7 @@ All dependency versions are declared in [`gradle/libs.versions.toml`](gradle/lib
 | **JDK `java.lang.foreign` (FFM API)** | Java 25 (built-in) | Calls Ubuntu's `libsecret-1.so.0` natively for GNOME Keyring storage. |
 | **JDK `java.net.http.HttpClient`** | Java 25 (built-in) | Sends Redfish HTTPS REST requests (`/redfish/v1/Systems/1`, Thermal, Power, Reset) with `X-Auth-Token` sessions. |
 | **`com.fasterxml.jackson.core:jackson-databind`** | `2.19.0` | Parses HPE iLO 5 Redfish JSON payloads and error responses. |
-| **`com.github.mwiede:jsch`** | `0.2.25` | Pure-Java SSH client for iLO VSP console streaming & `dm_crypt` unlock; supports **Ubuntu `ssh-agent` / GNOME Keyring SSH keys** (`UnixDomainSocketFactory` + `SSHAgentConnector`), private key files, and password/keyboard-interactive auth. |
-| **`org.openjfx:javafx-*`** (`base`, `controls`, `graphics`, `fxml`) | `25.0.5.1` | Desktop dashboard UI (FXML + CSS + TableView + live VSP console). |
+| **`com.github.mwiede:jsch`** | `0.2.25` | Pure-Java SSH client for iLO VSP pre-boot OS LUKS unlock & post-boot NAS OS SSH terminal; supports **in-keyring SSH private keys**, key files, Ubuntu `ssh-agent` (`UnixDomainSocketFactory` + `SSHAgentConnector`), HPE iLO 5 `ssh-rsa` compatibility, and password auth. |
+| **`org.openjfx:javafx-*`** (`base`, `controls`, `graphics`, `fxml`) | `25.0.5.1` | Desktop UI (4-step sequential pipeline status bar, Connection & Secrets manager, Keyring Storage Inspector, VSP console, and interactive NAS SSH terminal). |
 | **`org.slf4j:slf4j-api`** & **`ch.qos.logback:logback-classic`** | `2.0.17` / `1.6.10` | Structured application and test logging. |
 | **`org.junit.jupiter:junit-jupiter-*`** | `6.1.3` | Unit tests for Redfish parsing, VSP unlock automation, config persistence, and live GNOME Keyring round-trips. |

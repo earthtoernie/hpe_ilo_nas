@@ -322,6 +322,10 @@ public class NasManagerService implements AutoCloseable {
         return vspSession.submitUnlockPassphrase(passphrase);
     }
 
+    public void forceSendPassphraseToActiveVsp(String passphrase) throws IOException {
+        vspSession.forceSendPassphraseNow(passphrase);
+    }
+
     /**
      * Attaches to iLO VSP in interactive watch mode: streams live BIOS/boot output and pauses
      * in {@link UnlockState#PROMPTED_FOR_UNLOCK} (yellow state) when {@code unlock disk dm_crypt-0:}
@@ -331,19 +335,20 @@ public class NasManagerService implements AutoCloseable {
             NasConfig config,
             NasCredentials credentials,
             boolean powerOnViaSsh,
-            boolean probeSilentPromptOnAttach,
+            boolean handleMissedPromptOnQuietAttach,
             VspListener listener,
             AtomicBoolean cancelled
     ) throws IOException {
         SshConnectionConfig sshConfig = buildIloSshConfig(config, credentials);
         return vspSession.runVspSession(
                 sshConfig,
-                config.unlockPromptPattern(),
-                config.loginReadyPattern(),
+                config.effectiveUnlockPromptPattern(),
+                config.effectiveLoginReadyPattern(),
                 null,
                 powerOnViaSsh,
                 true,
-                probeSilentPromptOnAttach,
+                handleMissedPromptOnQuietAttach,
+                () -> isNasOsSshReady(config, credentials),
                 listener,
                 cancelled
         );
@@ -395,16 +400,57 @@ public class NasManagerService implements AutoCloseable {
             return false;
         }
 
+        // Before touching VSP, check if the NAS OS SSH server is already online (disk already unlocked!)
+        if (isNasOsSshReady(config, credentials)) {
+            listener.onLog("NAS OS SSH server is already online — main drive is already unlocked!");
+            listener.onStateChanged(UnlockState.UNLOCKED, "NAS drive is already unlocked (SSH online).");
+            return true;
+        }
+
         SshConnectionConfig sshConfig = buildIloSshConfig(config, credentials);
-        return vspSession.runVspUnlock(
+        return vspSession.runVspSession(
                 sshConfig,
-                config.unlockPromptPattern(),
-                config.loginReadyPattern(),
+                config.effectiveUnlockPromptPattern(),
+                config.effectiveLoginReadyPattern(),
                 credentials.dmCryptPassphrase(),
                 powerOnViaSsh,
+                false,
+                true,
+                () -> isNasOsSshReady(config, credentials),
                 listener,
                 cancelled
         );
+    }
+
+    /**
+     * Checks whether the booted NAS Linux OS SSH server is online (and verifies SSH credentials
+     * when stored in Keyring) to confirm the encrypted disk has been unlocked.
+     */
+    private boolean isNasOsSshReady(NasConfig config, NasCredentials credentials) {
+        String host = credentials.effectiveNasHost(config, "");
+        if (host.isBlank() && credentials.hasIloPassword()) {
+            try {
+                NasStatus status = fetchStatus(config, credentials);
+                host = credentials.effectiveNasHost(config, status.hostName());
+            } catch (Exception ignored) {
+            }
+        }
+        if (host.isBlank()) {
+            return false;
+        }
+        if (!nasSshSession.probeSshBanner(host, config.nasOsSshPort(), 1200)) {
+            return false;
+        }
+        if (credentials.isNasSshConfigured(config, host)) {
+            try {
+                testNasOsSshConnection(config, credentials, host);
+                return true;
+            } catch (IOException ignored) {
+                // Even if auth didn't match, an SSH-2.0 banner on the NAS OS IP means the OS booted past initramfs
+                return true;
+            }
+        }
+        return true;
     }
 
     public boolean startAndUnlock(
@@ -523,6 +569,11 @@ public class NasManagerService implements AutoCloseable {
         String effectiveSshPassword = (config.sshAuthMethod() == SshAuthMethod.PASSWORD)
                 ? credentials.effectiveSshPassword(config.useSharedIloPasswordForSsh())
                 : null;
+        String fallbackPassword = (config.sshAuthMethod() != SshAuthMethod.PASSWORD
+                && config.useSharedIloPasswordForSsh()
+                && credentials.hasIloPassword())
+                ? credentials.iloPassword()
+                : null;
         return new SshConnectionConfig(
                 sshHost,
                 config.sshPort(),
@@ -532,6 +583,7 @@ public class NasManagerService implements AutoCloseable {
                 config.sshPrivateKeyPath(),
                 credentials.sshPrivateKey(),
                 credentials.sshKeyPassphrase(),
+                fallbackPassword,
                 SshConnectionConfig.DEFAULT_TIMEOUT_MS
         );
     }

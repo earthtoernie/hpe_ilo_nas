@@ -13,6 +13,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
 
 /**
  * Pure-Java SSH session manager for HPE iLO Virtual Serial Port (VSP).
@@ -31,7 +32,12 @@ public class VspSession {
             log.info("SSH connection test succeeded to {}@{}:{} using {}",
                     config.username(), IloTarget.parse(config.host()).sshHost(), config.port(), config.authMethod());
         } catch (JSchException e) {
-            throw new IOException("SSH connection failed (" + config.authMethod().getDisplayName() + "): " + e.getMessage(), e);
+            String hint = (config.authMethod() != com.earthtoernie.ilo.config.SshAuthMethod.PASSWORD
+                    && e.getMessage() != null && e.getMessage().contains("Auth fail"))
+                    ? " (verify your SSH public key is uploaded to HPE iLO, or select 'SSH Password')"
+                    : "";
+            throw new IOException("SSH connection failed (" + config.authMethod().getDisplayName() + "): "
+                    + e.getMessage() + hint, e);
         } finally {
             if (session != null && session.isConnected()) {
                 session.disconnect();
@@ -59,6 +65,14 @@ public class VspSession {
         return false;
     }
 
+    public void forceSendPassphraseNow(String passphrase) throws IOException {
+        VspAutomation automation = this.activeAutomation;
+        if (automation == null || !isConnected()) {
+            throw new IOException("No active VSP session is currently open.");
+        }
+        automation.forceSendPassphraseNow(passphrase);
+    }
+
     public boolean runVspUnlock(
             SshConnectionConfig config,
             String unlockPromptPattern,
@@ -76,6 +90,7 @@ public class VspSession {
                 powerOnViaSsh,
                 false,
                 true,
+                () -> false,
                 listener,
                 cancelled
         );
@@ -88,7 +103,8 @@ public class VspSession {
             String dmCryptPassphrase,
             boolean powerOnViaSsh,
             boolean pauseForUserUnlock,
-            boolean probeSilentPromptOnAttach,
+            boolean handleMissedPromptOnQuietAttach,
+            BooleanSupplier osReadyProbe,
             VspListener listener,
             AtomicBoolean cancelled
     ) throws IOException {
@@ -101,7 +117,8 @@ public class VspSession {
             listener.onLog("Opening iLO SSH connection to " + config.username() + "@" + sshHost + ":" + config.port()
                     + " using " + config.authMethod().getDisplayName());
 
-            session = SshSessionFactory.openSession(config);
+            session = SshSessionFactory.openSession(config, true, () ->
+                    listener.onLog("iLO SSH key auth was not accepted — falling back to shared iLO password..."));
             this.activeSession = session;
 
             channel = (ChannelShell) session.openChannel("shell");
@@ -118,7 +135,8 @@ public class VspSession {
                     loginReadyPattern,
                     powerOnViaSsh,
                     pauseForUserUnlock,
-                    probeSilentPromptOnAttach,
+                    handleMissedPromptOnQuietAttach,
+                    osReadyProbe,
                     listener,
                     cancelled
             );

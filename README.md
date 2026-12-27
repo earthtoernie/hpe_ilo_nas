@@ -1,18 +1,24 @@
 # HPE iLO NAS Manager (JavaFX)
 
-A multi-module **Java 25 + JavaFX 25** desktop manager for an HPE ProLiant NAS (built and verified for **HPE iLO 5 / Redfish v1.20.0** on Ubuntu).
+A multi-module **Java 25 + JavaFX 25** desktop manager for an HPE ProLiant NAS (built and verified on **HPE ProLiant MicroServer Gen10 Plus / HPE iLO 5 v3.23 / Redfish v1.20.0** on Ubuntu).
 
-It replaces the original `expect` bash scripts (moved to [`archive/`](archive/)) with a hybrid architecture:
-- **HPE iLO Redfish (HTTPS + JSON)** for server status, POST/boot state, health, temperatures, fans, power draw, and clean power control (`On`, `GracefulShutdown`, `ForceRestart`, `ForceOff`).
-- **Pure-Java SSH VSP** (via JSch) for attaching to the Virtual Serial Port (`vsp`), streaming live boot console output, automatically answering `unlock disk dm_crypt-0:`, waiting for `login:`, and detaching cleanly (`ESC )`).
-- **Sequential 4-Step Top Pipeline Status Bar**: full-width header bar with **`↻ Refresh`** and step-by-step action/contra-action controls:
-  1. **iLO / Redfish BMC** (connect & inspect server health / power draw)
-  2. **Hardware Power & BIOS POST** (**`Power On`** action / **`Force Power Off`** contra-action)
-  3. **Pre-Boot Disk Unlock (`dm_crypt`)** (turns **yellow** when prompted at `unlock disk dm_crypt-0:` waiting for you to press **`Unlock Drive`**; flips to **`Shutdown System`** contra-action once unlocked)
-  4. **NAS OS SSH (`administrator`)** (turns **yellow** once the drive is unlocked and `login:` / `sshd` is ready, waiting for you to press **`SSH Login`** to open the in-app interactive **`NAS SSH Terminal`** tab; contra-action **`Disconnect SSH`**)
-- **Ubuntu GNOME Keyring (`libsecret-1.so.0`)** bound natively via Java 25's Foreign Function & Memory API — your iLO Connection URL, Username, iLO Redfish password, SSH private key / passphrase / password, `dm_crypt` passphrase, and NAS OS `administrator` SSH credentials are stored encrypted in Ubuntu's system keyring.
-- **Dedicated Connection & Secrets Window (`Secrets` menu / `Ctrl+K`)**: organizes credentials into 4 clear pipeline stages plus a **Keyring Storage Inspector** tab showing live vault status for every item.
-- **Selectable SSH Authentication**: choose between **SSH Private Key (Stored in Keyring)**, **SSH Private Key File (on Disk)**, **System SSH Agent (`ssh-agent`)**, or **SSH Password**.
+It replaces the original `expect` bash scripts (preserved in [`archive/`](archive/)) with a four-stage desktop workflow:
+
+1. **HPE iLO Redfish (HTTPS + JSON)**: Out-of-band server status, BIOS POST state, health, temperatures, fan speeds, power draw, and clean power control (`On`, `GracefulShutdown`, `ForceRestart`, `ForceOff`).
+2. **Pre-Boot Initial OS Boot LUKS Unlock via iLO SSH (`vsp`)**: Pure-Java SSH VSP automation (JSch) that reclaims stale VSP locks (`stop /system1/oemHPE_vsp1`), detects both `dracut`/`systemd-cryptsetup` (`Please enter passphrase for disk ...`) and `initramfs-tools` (`unlock disk dm_crypt-0:`) prompts, probes quiet late-reattach sessions via non-submitting `TAB` (`0x09`), unlocks **only the primary OS boot SSD**, and detaches atomically (`ESC (`).
+3. **Post-Boot NAS OS SSH Terminal (`administrator`)**: In-app interactive SSH terminal connecting to the booted NAS Linux OS (`administrator@<nas-host>`) once Stage 3 finishes—complete with command history, `Ctrl+C`, and a **`Mask Input`** toggle for `sudo` and unlocking **secondary NAS data drives**.
+4. **Native Ubuntu GNOME Keyring Vault (`libsecret-1.so.0`)**: Bound directly via Java 25's Foreign Function & Memory (FFM) API—all 10 connection & secret slots live encrypted in Ubuntu's `Login` keyring, managed from **`Secrets → Manage Connection & Secrets...`** (`Ctrl+K`) and **`Secrets → Keyring Storage Inspector...`**.
+
+---
+
+## Documentation & Guides
+
+- **[USER_MANUAL.md](USER_MANUAL.md)** — **Start here:** One-time NAS GRUB & iLO setup steps, verification commands, credential configuration, daily 4-step pipeline usage, verification checklist, and troubleshooting.
+- **[PREBOOT_LUKS_UNLOCK.md](PREBOOT_LUKS_UNLOCK.md)** — Technical deep dive into HPE iLO 5 VSP buffering (`vsp log`), UEFI `ExitBootServices()` → Linux `ttyS0` handoff, non-submitting `TAB` (`0x09`) missed-prompt detection, and `mpSSH` quirks.
+- **[KEYRING_GUIDE.md](KEYRING_GUIDE.md)** — Hands-on tutorial for Ubuntu GNOME Keyring, `libsecret`, `secret-tool` (CLI), *Passwords and Keys* (Seahorse GUI), and Java 25 FFM native bindings.
+- **[GRADLE_UPGRADE.md](GRADLE_UPGRADE.md)** — How and why this repo migrated from `buildSrc/` (`ff5a4a2`) to modern Gradle 9 (`build-logic/`, `libs.versions.toml`, Configuration Cache).
+
+---
 
 ## Project Layout
 
@@ -21,32 +27,27 @@ hpe_ilo_nas/
 ├── gradle/
 │   └── libs.versions.toml   # Centralized Gradle Version Catalog
 ├── build-logic/             # Included build with convention plugins (nas.java-common, nas.java-library, nas.javafx)
-├── iloCore/                 # Core backend module (RedfishClient, VspSession/VspAutomation, LibSecretStore, ConfigStore)
-├── nasGui/                  # JavaFX 25 UI module (FXML, CSS, ViewFactory, MainWindowController)
+├── iloCore/                 # Backend module (RedfishClient, VspSession/VspAutomation, NasSshSession, LibSecretStore, ConfigStore)
+├── nasGui/                  # JavaFX 25 UI module (MainWindow, SecretsWindow, ViewFactory, CSS)
 ├── application/             # Runnable application launcher (MainNasGui)
 ├── archive/                 # Original bash/expect scripts
-├── GRADLE_UPGRADE.md        # Guide explaining the buildSrc -> Gradle 9 build-logic migration & why
-└── KEYRING_GUIDE.md         # Tutorial for libsecret, secret-tool CLI, Seahorse GUI, and Java FFM keyring integration
+├── USER_MANUAL.md           # Operator manual, one-time server setup, verification checklist & troubleshooting
+├── PREBOOT_LUKS_UNLOCK.md   # Deep dive on HPE iLO 5 VSP buffering, TAB/Enter probing, and GRUB ttyS0 setup
+├── KEYRING_GUIDE.md         # Tutorial for libsecret, secret-tool CLI, Seahorse GUI, and Java 25 FFM keyring
+└── GRADLE_UPGRADE.md        # Guide explaining the buildSrc -> Gradle 9 build-logic migration & why
 ```
 
-> **Documentation Guides:**
-> - **[GRADLE_UPGRADE.md](GRADLE_UPGRADE.md)** — How and why this repo migrated from `buildSrc/` (`ff5a4a2`) to modern Gradle 9 (`build-logic/`, `libs.versions.toml`, Configuration Cache).
-> - **[KEYRING_GUIDE.md](KEYRING_GUIDE.md)** — Hands-on tutorial for `libsecret`, `secret-tool` (CLI), *Passwords and Keys* (GUI), and how Java 25 binds `libsecret` directly.
-
-## Running the App
+## Quick Start
 
 ```bash
+# Run the desktop application
 ./gradlew :application:run
+
+# Run full build and unit/FXML/Keyring test suite
+./gradlew check test
 ```
 
-## Running Tests
+## Storage Summary
 
-```bash
-./gradlew test
-```
-
-## Configuration & Secrets
-
-- Manage all credentials from the menu bar via **`Secrets → Manage Connection & Secrets...`** (`Ctrl+K`) or **`Secrets → Keyring Storage Inspector...`**.
-- Saved credentials (Connection URL, iLO username, iLO password, stored SSH private key, SSH key passphrase, separate SSH password, and optional `dm_crypt` passphrase) are stored in **Ubuntu GNOME Keyring** under schema `com.earthtoernie.hpeilonas` (`host=profile:default`, `username=default`), viewable in the built-in **Keyring Storage Inspector** or Ubuntu's *Passwords and Keys* (Seahorse) app.
-- Non-secret app preferences (SSH port, TLS toggle, selected SSH auth mode, key file path, VSP prompt patterns, auto-refresh) are stored in `~/.config/hpe-ilo-nas/config.properties`.
+- **Encrypted Vault (`Ubuntu GNOME Keyring`, schema `com.earthtoernie.hpeilonas`)**: Stores all 10 profile credential slots (`connection-url`, `ilo-username`, `ilo-password`, `ssh-private-key`, `ssh-key-passphrase`, `ssh-password`, `dmcrypt-passphrase`, `nas-ssh-host`, `nas-ssh-username`, `nas-ssh-password`) under `host=profile:default`, `username=default`.
+- **Preferences File (`~/.config/hpe-ilo-nas/config.properties`)**: Stores non-secret app options (SSH ports, TLS self-signed toggle, selected SSH auth modes, key file paths, VSP prompt patterns, auto-refresh interval).

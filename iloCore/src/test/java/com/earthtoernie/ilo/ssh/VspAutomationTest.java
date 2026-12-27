@@ -22,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class VspAutomationTest {
 
     @Test
-    void unlocksDiskAndDetachesCleanlyWithRedaction() throws Exception {
+    void unlocksSamsungSystemdPromptAndDetachesAtomicallyWithRedaction() throws Exception {
         PipedOutputStream serverToClient = new PipedOutputStream();
         PipedInputStream clientIn = new PipedInputStream(serverToClient, 8192);
 
@@ -34,18 +34,9 @@ class VspAutomationTest {
         List<UnlockState> states = Collections.synchronizedList(new ArrayList<>());
 
         VspListener listener = new VspListener() {
-            @Override
-            public void onStateChanged(UnlockState state, String detail) {
-                states.add(state);
-            }
-
-            @Override
-            public void onConsoleText(String text) {
-                consoleCapture.append(text);
-            }
-
-            @Override
-            public void onLog(String message) {}
+            @Override public void onStateChanged(UnlockState state, String detail) { states.add(state); }
+            @Override public void onConsoleText(String text) { consoleCapture.append(text); }
+            @Override public void onLog(String message) {}
         };
 
         VspAutomation automation = new VspAutomation(
@@ -65,20 +56,22 @@ class VspAutomationTest {
                     serverToClient.write("User:Administrator logged-in to ILO\r\n</>hpiLO-> ".getBytes(StandardCharsets.UTF_8));
                     serverToClient.flush();
 
-                    String cmd1 = readUntil(serverFromClient, '\r', sentByClient);
-                    assertEquals("vsp", cmd1.trim());
+                    assertEquals("vsp", readUntil(serverFromClient, '\r', sentByClient).trim());
 
-                    serverToClient.write("Virtual Serial Port Active\r\n\u001B[32mBooting Linux...\u001B[0m\r\nunlock disk dm_crypt-0: ".getBytes(StandardCharsets.UTF_8));
+                    serverToClient.write(("Virtual Serial Port Active: COM1\r\n"
+                            + "Press 'ESC (' to return to the CLI Session.\r\n"
+                            + "Please enter passphrase for disk Samsung_SSD_870 (dm_crypt-0): (press TAB for no echo) ")
+                            .getBytes(StandardCharsets.UTF_8));
                     serverToClient.flush();
 
-                    String passLine = readUntil(serverFromClient, '\r', sentByClient);
-                    assertEquals(secretPass, passLine.trim());
+                    assertEquals(secretPass, readUntil(serverFromClient, '\r', sentByClient).trim());
 
-                    serverToClient.write((secretPass + "\r\ncryptsetup: dm_crypt-0 set up successfully\r\nnas login: ").getBytes(StandardCharsets.UTF_8));
+                    serverToClient.write((secretPass + "\r\ncryptsetup: set up successfully\r\nnas login: ").getBytes(StandardCharsets.UTF_8));
                     serverToClient.flush();
 
-                    String detach = readUntil(serverFromClient, '\r', sentByClient);
-                    assertTrue(detach.contains("\u001B)"), "Expected ESC ) detach sequence, got: " + detach);
+                    // Atomic ESC ( without trailing CR
+                    String detach = readExactChars(serverFromClient, 2, sentByClient);
+                    assertEquals("\u001B(", detach);
 
                     serverToClient.close();
                 } catch (Exception e) {
@@ -87,13 +80,92 @@ class VspAutomationTest {
             });
 
             serverFuture.get(5, TimeUnit.SECONDS);
-            boolean ok = clientFuture.get(5, TimeUnit.SECONDS);
-
-            assertTrue(ok);
+            assertTrue(clientFuture.get(5, TimeUnit.SECONDS));
             assertTrue(states.contains(UnlockState.SENDING_PASSPHRASE));
             assertEquals(UnlockState.UNLOCKED, states.getLast());
             assertFalse(consoleCapture.toString().contains(secretPass), "Passphrase must never leak into console text");
             assertTrue(consoleCapture.toString().contains("********"));
+        }
+    }
+
+    @Test
+    void reclaimsStaleVspLockAndDetectsMissedPromptViaTabProbe() throws Exception {
+        PipedOutputStream serverToClient = new PipedOutputStream();
+        PipedInputStream clientIn = new PipedInputStream(serverToClient, 8192);
+        PipedOutputStream clientOut = new PipedOutputStream();
+        PipedInputStream serverFromClient = new PipedInputStream(clientOut, 8192);
+
+        AtomicBoolean osSshOnline = new AtomicBoolean(false);
+        List<UnlockState> states = Collections.synchronizedList(new ArrayList<>());
+
+        VspAutomation automation = new VspAutomation(
+                "unlock disk dm_crypt-0:",
+                "login:",
+                false,
+                false,
+                true,
+                osSshOnline::get,
+                200,
+                200,
+                200,
+                180,
+                new VspListener() {
+                    @Override public void onStateChanged(UnlockState state, String detail) { states.add(state); }
+                    @Override public void onConsoleText(String text) {}
+                    @Override public void onLog(String message) {}
+                },
+                new AtomicBoolean(false)
+        );
+
+        ByteArrayOutputStream sent = new ByteArrayOutputStream();
+        try (ExecutorService exec = Executors.newFixedThreadPool(2)) {
+            Future<Boolean> clientFuture = exec.submit(() -> automation.run(clientIn, clientOut, "MissedPromptPass!"));
+
+            Future<?> serverFuture = exec.submit(() -> {
+                try {
+                    // 1. First 'vsp' attempt returns "in use by another session"
+                    serverToClient.write("</>hpiLO-> ".getBytes(StandardCharsets.UTF_8));
+                    serverToClient.flush();
+                    assertEquals("vsp", readUntil(serverFromClient, '\r', sent).trim());
+
+                    serverToClient.write(("status=2\r\nVirtual Serial Port is currently in use by another session.\r\n</>hpiLO-> ")
+                            .getBytes(StandardCharsets.UTF_8));
+                    serverToClient.flush();
+
+                    // 2. Expect 'stop /system1/oemHPE_vsp1' followed by 'vsp' retry
+                    assertEquals("stop /system1/oemHPE_vsp1", readUntil(serverFromClient, '\r', sent).trim());
+                    serverToClient.write("status=0\r\nCOMMAND COMPLETED\r\n</>hpiLO-> ".getBytes(StandardCharsets.UTF_8));
+                    serverToClient.flush();
+
+                    assertEquals("vsp", readUntil(serverFromClient, '\r', sent).trim());
+                    serverToClient.write(("Virtual Serial Port Active: COM1\r\n"
+                            + "Starting virtual serial port.\r\n"
+                            + "Press 'ESC (' to return to the CLI Session.\r\n")
+                            .getBytes(StandardCharsets.UTF_8));
+                    serverToClient.flush();
+
+                    // 3. Quiet VSP sends TAB (0x09) probe; systemd-ask-password replies "(no echo) "
+                    String tab = readExactChars(serverFromClient, 1, sent);
+                    assertEquals("\t", tab);
+                    serverToClient.write("\u0008 \u0008(no echo) ".getBytes(StandardCharsets.UTF_8));
+                    serverToClient.flush();
+
+                    // 4. Expect immediate Ctrl+U + passphrase!
+                    String passSent = readUntil(serverFromClient, '\r', sent);
+                    assertEquals("\u0015MissedPromptPass!", passSent);
+
+                    // 5. Simulate NAS OS sshd coming online
+                    osSshOnline.set(true);
+                    assertEquals("\u001B(", readExactChars(serverFromClient, 2, sent));
+                    serverToClient.close();
+                } catch (Exception e) {
+                    throw new RuntimeException(e);
+                }
+            });
+
+            serverFuture.get(5, TimeUnit.SECONDS);
+            assertTrue(clientFuture.get(5, TimeUnit.SECONDS));
+            assertEquals(UnlockState.UNLOCKED, states.getLast());
         }
     }
 
@@ -116,11 +188,8 @@ class VspAutomationTest {
                 }
             }
 
-            @Override
-            public void onConsoleText(String text) {}
-
-            @Override
-            public void onLog(String message) {}
+            @Override public void onConsoleText(String text) {}
+            @Override public void onLog(String message) {}
         };
 
         VspAutomation automation = new VspAutomation(
@@ -129,6 +198,7 @@ class VspAutomationTest {
                 false,
                 true,
                 false,
+                () -> false,
                 listener,
                 new AtomicBoolean(false)
         );
@@ -143,22 +213,20 @@ class VspAutomationTest {
                     serverToClient.flush();
                     assertEquals("vsp", readUntil(serverFromClient, '\r', sent).trim());
 
-                    serverToClient.write("Linux initramfs...\r\nPlease unlock disk dm_crypt-0: ".getBytes(StandardCharsets.UTF_8));
+                    serverToClient.write("Virtual Serial Port Active: COM1\r\nPlease enter passphrase for disk Samsung: ".getBytes(StandardCharsets.UTF_8));
                     serverToClient.flush();
 
-                    // Wait for VspAutomation to enter yellow PROMPTED_FOR_UNLOCK state
                     assertTrue(promptedLatch.await(3, TimeUnit.SECONDS));
                     assertTrue(automation.isAwaitingPassphraseAtPrompt());
-                    assertEquals(0, serverFromClient.available(), "Must not send passphrase before user clicks Unlock");
+                    assertEquals(0, serverFromClient.available());
 
-                    // Simulate user clicking 'Unlock Drive' button
                     automation.submitUnlockPassphrase("InteractiveButtonPass!");
-                    assertEquals("InteractiveButtonPass!", readUntil(serverFromClient, '\r', sent).trim());
+                    assertEquals("\u0015InteractiveButtonPass!", readUntil(serverFromClient, '\r', sent));
 
                     serverToClient.write("cryptsetup: unlocked!\r\nnas login: ".getBytes(StandardCharsets.UTF_8));
                     serverToClient.flush();
 
-                    assertTrue(readUntil(serverFromClient, '\r', sent).contains("\u001B)"));
+                    assertEquals("\u001B(", readExactChars(serverFromClient, 2, sent));
                     serverToClient.close();
                 } catch (Exception e) {
                     throw new RuntimeException(e);
@@ -195,9 +263,9 @@ class VspAutomationTest {
                     serverToClient.flush();
                     assertEquals("vsp", readUntil(serverFromClient, '\r', sent).trim());
 
-                    serverToClient.write("nas login: ".getBytes(StandardCharsets.UTF_8));
+                    serverToClient.write("Virtual Serial Port Active: COM1\r\nnas login: ".getBytes(StandardCharsets.UTF_8));
                     serverToClient.flush();
-                    assertTrue(readUntil(serverFromClient, '\r', sent).contains("\u001B)"));
+                    assertEquals("\u001B(", readExactChars(serverFromClient, 2, sent));
                     serverToClient.close();
                 } catch (Exception e) {
                     throw new RuntimeException(e);
@@ -217,6 +285,17 @@ class VspAutomationTest {
             if (b == sentinel) {
                 break;
             }
+            sb.append((char) b);
+        }
+        return sb.toString();
+    }
+
+    private static String readExactChars(PipedInputStream in, int count, ByteArrayOutputStream mirror) throws Exception {
+        StringBuilder sb = new StringBuilder(count);
+        for (int i = 0; i < count; i++) {
+            int b = in.read();
+            assertNotEquals(-1, b, "Unexpected EOF waiting for byte " + i);
+            mirror.write(b);
             sb.append((char) b);
         }
         return sb.toString();

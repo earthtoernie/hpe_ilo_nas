@@ -158,6 +158,7 @@ public class MainWindowController extends BaseController implements Initializabl
     @FXML private TextArea consoleTextArea;
     @FXML private TextField manualInputField;
     @FXML private Button sendManualInputButton;
+    @FXML private Button forceSendPassphraseButton;
 
     // Tab 1: Interactive NAS OS SSH Terminal
     @FXML private Label nasTerminalStatusLabel;
@@ -519,11 +520,11 @@ public class MainWindowController extends BaseController implements Initializabl
             setStepButton(step2ActionButton, "Power On", "primary-action-button", anyBusy);
         }
 
-        // --- STEP 3: Pre-Boot Disk Unlock (Contra-action: Shutdown Whole System) ---
+        // --- STEP 3: Pre-Boot Initial OS Boot LUKS Unlock via iLO VSP (Contra-action: Shutdown Whole System) ---
         if (diskUnlockedConfirmed || sshConnected) {
             setCardStyle(step3Card, "pipeline-card-ok");
             setPill(step3Badge, "UNLOCKED", "pill-saved");
-            step3StateLabel.setText("DRIVE UNLOCKED");
+            step3StateLabel.setText("OS BOOT UNLOCKED");
             step3DetailLabel.setText("OS running · contra: shutdown");
             setStepButton(step3ActionButton, "Shutdown System", "danger-action-button", shuttingDown);
         } else if (currentVspState == UnlockState.SENDING_PASSPHRASE
@@ -531,51 +532,50 @@ public class MainWindowController extends BaseController implements Initializabl
                 || currentVspState == UnlockState.DETACHING_VSP) {
             setCardStyle(step3Card, "pipeline-card-active");
             setPill(step3Badge, "UNLOCKING", "pill-active");
-            step3StateLabel.setText("UNLOCKING DRIVE...");
-            step3DetailLabel.setText("Waiting for OS 'login:' prompt");
+            step3StateLabel.setText("UNLOCKING OS LUKS...");
+            step3DetailLabel.setText("Waiting for OS 'login:' / sshd");
             setStepButton(step3ActionButton, "Unlocking...", "secondary-action-button", true);
         } else if (vspWaitingPrompt) {
-            // YELLOW STATE: VSP hit 'unlock disk dm_crypt-0:' and is waiting for user button press!
+            // YELLOW STATE: VSP hit initial OS LUKS prompt and is waiting for user button press!
             setCardStyle(step3Card, "pipeline-card-prompt");
             setPill(step3Badge, "PROMPTED", "pill-warn");
-            step3StateLabel.setText("PROMPTED: dm_crypt");
-            step3DetailLabel.setText("Prompt ready — press Unlock Drive");
-            setStepButton(step3ActionButton, "Unlock Drive", "warning-action-button", false);
+            step3StateLabel.setText("PROMPTED: OS LUKS");
+            step3DetailLabel.setText("iLO VSP ready — press Unlock");
+            setStepButton(step3ActionButton, "Unlock Boot LUKS", "warning-action-button", false);
         } else if (vspTaskRunning.get()) {
             setCardStyle(step3Card, "pipeline-card-active");
             setPill(step3Badge, "WATCHING VSP", "pill-active");
-            step3StateLabel.setText("WATCHING BOOT...");
-            step3DetailLabel.setText("Streaming VSP until unlock prompt");
+            step3StateLabel.setText("WATCHING ILO VSP...");
+            step3DetailLabel.setText("Streaming COM1 for OS LUKS prompt");
             setStepButton(step3ActionButton, "Watching VSP...", "secondary-action-button", true);
         } else if (poweredOn && finishedPost && !shuttingDown) {
-            // YELLOW STATE: Hardware finished POST and OS SSH is not up yet -> sitting at pre-boot unlock!
+            // YELLOW STATE: Hardware finished POST and OS SSH is not up yet -> sitting at pre-boot OS LUKS!
             setCardStyle(step3Card, "pipeline-card-prompt");
             setPill(step3Badge, "PRE-BOOT", "pill-warn");
-            step3StateLabel.setText("READY TO UNLOCK");
-            step3DetailLabel.setText("POST complete — press Unlock Drive");
-            setStepButton(step3ActionButton, "Unlock Drive", "warning-action-button", false);
+            step3StateLabel.setText("INITIAL LUKS READY");
+            step3DetailLabel.setText("POST complete — unlock via iLO VSP");
+            setStepButton(step3ActionButton, "Unlock Boot LUKS", "warning-action-button", false);
         } else if (poweredOn && !shuttingDown) {
             setCardStyle(step3Card, "pipeline-card-active");
             setPill(step3Badge, "PRE-BOOT", "pill-active");
             step3StateLabel.setText("AWAITING POST -> VSP");
-            step3DetailLabel.setText("Attach VSP to catch unlock prompt");
+            step3DetailLabel.setText("Attach VSP to catch OS LUKS prompt");
             setStepButton(step3ActionButton, "Watch VSP", "secondary-action-button", false);
         } else {
             setCardStyle(step3Card, "pipeline-card-idle");
             setPill(step3Badge, "LOCKED", "pill-neutral");
-            step3StateLabel.setText("DRIVE LOCKED");
+            step3StateLabel.setText("OS BOOT LOCKED");
             step3DetailLabel.setText("Power on server in Step 2 first");
-            // Still allow manual Unlock Drive if Redfish status wasn't fetched (e.g. SSH-only setup)
             boolean allowWithoutRedfish = latestStatus == null && currentCredentials.isSshConfigured(currentConfig);
-            setStepButton(step3ActionButton, "Unlock Drive", "secondary-action-button", !allowWithoutRedfish);
+            setStepButton(step3ActionButton, "Unlock Boot LUKS", "secondary-action-button", !allowWithoutRedfish);
         }
 
-        // --- STEP 4: Booted NAS OS SSH Login as Administrator ---
+        // --- STEP 4: Booted NAS OS SSH Login as Administrator (for OS admin & secondary NAS disks) ---
         String targetLabel = nasHost.isBlank() ? nasUser + "@(set NAS host)" : nasUser + "@" + nasHost;
         if (sshConnected) {
             setCardStyle(step4Card, "pipeline-card-ok");
             setPill(step4Badge, "LOGGED IN", "pill-saved");
-            step4StateLabel.setText("SSH CONNECTED");
+            step4StateLabel.setText("NAS SSH CONNECTED");
             step4DetailLabel.setText(svc.getNasSshSession().getConnectedEndpoint());
             setStepButton(step4ActionButton, "Disconnect SSH", "danger-action-button", false);
         } else if (nasSshConnecting.get()) {
@@ -585,21 +585,22 @@ public class MainWindowController extends BaseController implements Initializabl
             step4DetailLabel.setText(targetLabel);
             setStepButton(step4ActionButton, "Connecting...", "secondary-action-button", true);
         } else if (diskUnlockedConfirmed && !shuttingDown) {
-            // YELLOW STATE: System is unlocked and prompted/ready for SSH Login button press!
+            // YELLOW STATE: Initial OS boot LUKS is unlocked; ready for post-boot NAS SSH login!
             setCardStyle(step4Card, "pipeline-card-prompt");
             setPill(step4Badge, "LOGIN READY", "pill-warn");
-            step4StateLabel.setText("SYSTEM UNLOCKED");
-            step4DetailLabel.setText("Ready — press SSH Login (" + nasUser + ")");
+            step4StateLabel.setText("OS BOOTED · SSH READY");
+            step4DetailLabel.setText("Login as " + nasUser + " (admin / data disks)");
             setStepButton(step4ActionButton, "SSH Login", "warning-action-button", false);
         } else {
             setCardStyle(step4Card, "pipeline-card-idle");
             setPill(step4Badge, "OFFLINE", "pill-neutral");
-            step4StateLabel.setText("WAITING FOR UNLOCK");
+            step4StateLabel.setText("AWAITING OS BOOT");
             step4DetailLabel.setText(targetLabel);
             setStepButton(step4ActionButton, "SSH Login", "secondary-action-button", true);
         }
 
-        // Sync NAS SSH Terminal tab header buttons
+        // Sync VSP & NAS SSH Terminal buttons
+        forceSendPassphraseButton.setDisable(!svc.isVspConnected());
         nasTerminalConnectButton.setDisable(sshConnected || nasSshConnecting.get());
         nasTerminalCtrlCButton.setDisable(!sshConnected);
         nasTerminalDisconnectButton.setDisable(!sshConnected);
@@ -662,7 +663,7 @@ public class MainWindowController extends BaseController implements Initializabl
             // Contra-action: shutdown the whole system!
             gracefulShutdownAction(event);
         } else if (latestStatus != null && latestStatus.isPoweredOn() && !latestStatus.isFinishedPost() && !vspTaskRunning.get()) {
-            startVspPromptWatcher(false, false);
+            startVspPromptWatcher(false, false, false);
         } else {
             unlockDriveStepAction(event);
         }
@@ -825,10 +826,11 @@ public class MainWindowController extends BaseController implements Initializabl
                 try {
                     getNasManagerService().sendPowerAction(cfg, creds, PowerAction.ON);
                     Platform.runLater(() -> {
-                        appendLog("Redfish Power On accepted — refreshing power state...");
+                        appendLog("Redfish Power On accepted — monitoring BIOS POST & VSP...");
                         refreshAllPipelineStatesAsync(false);
+                        monitorBootPostProgress();
                         if (creds.isSshConfigured(cfg)) {
-                            startVspPromptWatcher(false, false);
+                            startVspPromptWatcher(false, false, true);
                         } else {
                             this.currentVspState = UnlockState.IDLE;
                             workflowProgressBar.setProgress(0.0);
@@ -848,11 +850,29 @@ public class MainWindowController extends BaseController implements Initializabl
             });
         } else {
             // Fallback: power on over iLO SSH CLI and watch VSP
-            startVspPromptWatcher(true, false);
+            startVspPromptWatcher(true, false, false);
         }
     }
 
-    private void startVspPromptWatcher(boolean powerOnViaSsh, boolean probeSilentPrompt) {
+    private void monitorBootPostProgress() {
+        executor.submit(() -> {
+            for (int i = 0; i < 45; i++) {
+                try {
+                    Thread.sleep(4000);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+                NasStatus st = this.latestStatus;
+                if (shuttingDown || (st != null && st.isPoweredOn() && st.isFinishedPost())) {
+                    return;
+                }
+                Platform.runLater(() -> refreshAllPipelineStatesAsync(false));
+            }
+        });
+    }
+
+    private void startVspPromptWatcher(boolean powerOnViaSsh, boolean probeSilentPrompt, boolean suppressErrorDialog) {
         if (!vspTaskRunning.compareAndSet(false, true)) {
             return;
         }
@@ -879,10 +899,13 @@ public class MainWindowController extends BaseController implements Initializabl
                     this.currentVspState = UnlockState.FAILED;
                     vspTaskRunning.set(false);
                     workflowProgressBar.setProgress(0.0);
-                    workflowPhaseLabel.setText("VSP error: " + e.getMessage());
-                    appendLog("VSP ERROR: " + e.getMessage());
+                    workflowPhaseLabel.setText("VSP note: " + e.getMessage());
+                    appendLog("VSP ERROR: " + e.getMessage()
+                            + " (check Section 2 'iLO SSH' in Connection & Secrets)");
                     refreshPipelineBar();
-                    showError("iLO VSP Error", e.getMessage());
+                    if (!suppressErrorDialog) {
+                        showError("iLO VSP Error", e.getMessage());
+                    }
                 });
             } finally {
                 vspTaskRunning.set(false);
@@ -1425,6 +1448,24 @@ public class MainWindowController extends BaseController implements Initializabl
     }
 
     @FXML
+    void forceSendPassphraseAction(ActionEvent event) {
+        String passphrase = obtainDmCryptPassphraseOrPrompt();
+        if (passphrase == null || passphrase.isEmpty()) {
+            return;
+        }
+        executor.submit(() -> {
+            try {
+                if (!getNasManagerService().submitUnlockPassphraseToActiveVsp(passphrase)) {
+                    getNasManagerService().forceSendPassphraseToActiveVsp(passphrase);
+                }
+                Platform.runLater(() -> appendLog("Sent dm_crypt passphrase directly to active VSP console."));
+            } catch (IOException e) {
+                Platform.runLater(() -> showError("VSP Send Failed", e.getMessage()));
+            }
+        });
+    }
+
+    @FXML
     void clearConsoleAction(ActionEvent event) {
         consoleTextArea.clear();
     }
@@ -1581,10 +1622,10 @@ public class MainWindowController extends BaseController implements Initializabl
     private Optional<DmCryptPromptResult> promptForDmCryptPassphrase() {
         Dialog<DmCryptPromptResult> dialog = new Dialog<>();
         dialog.initOwner(getViewFactory().getPrimaryStage());
-        dialog.setTitle("NAS Disk Unlock Passphrase");
-        dialog.setHeaderText("Enter dm_crypt / LUKS Passphrase for Main Drive Unlock");
+        dialog.setTitle("Initial Pre-Boot OS LUKS Passphrase");
+        dialog.setHeaderText("Enter Initial OS Boot Drive LUKS Passphrase (via iLO VSP)");
 
-        ButtonType unlockType = new ButtonType("Unlock Drive", ButtonBar.ButtonData.OK_DONE);
+        ButtonType unlockType = new ButtonType("Unlock Boot LUKS", ButtonBar.ButtonData.OK_DONE);
         dialog.getDialogPane().getButtonTypes().addAll(unlockType, ButtonType.CANCEL);
 
         PasswordField pwField = new PasswordField();
@@ -1610,7 +1651,7 @@ public class MainWindowController extends BaseController implements Initializabl
         saveCheck.setSelected(false);
 
         VBox box = new VBox(10,
-                new Label("Sent over VSP to unlock '" + currentConfig.unlockPromptPattern() + "':"),
+                new Label("Sent over VSP to unlock '" + currentConfig.effectiveUnlockPromptPattern() + "':"),
                 row,
                 saveCheck
         );

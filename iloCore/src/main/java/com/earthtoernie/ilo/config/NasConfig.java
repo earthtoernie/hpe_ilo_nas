@@ -23,6 +23,9 @@ public record NasConfig(
         boolean rememberDmCryptPassphrase,
         boolean rememberNasSshCredentials
 ) {
+    public static final String DEFAULT_UNLOCK_PROMPT = "Please enter passphrase for disk";
+    public static final String DEFAULT_LOGIN_PROMPT = "login:";
+
     public NasConfig(
             String iloHost,
             String iloUsername,
@@ -74,8 +77,8 @@ public record NasConfig(
                 SshAuthMethod.SSH_KEY_AGENT,
                 defaultKeyPath,
                 true,
-                "unlock disk dm_crypt-0:",
-                "login:",
+                "",
+                "",
                 "",
                 "administrator",
                 22,
@@ -89,6 +92,18 @@ public record NasConfig(
                 true,
                 true
         );
+    }
+
+    public String effectiveUnlockPromptPattern() {
+        return (unlockPromptPattern == null || unlockPromptPattern.isBlank())
+                ? DEFAULT_UNLOCK_PROMPT
+                : unlockPromptPattern;
+    }
+
+    public String effectiveLoginReadyPattern() {
+        return (loginReadyPattern == null || loginReadyPattern.isBlank())
+                ? DEFAULT_LOGIN_PROMPT
+                : loginReadyPattern;
     }
 
     public IloTarget target() {

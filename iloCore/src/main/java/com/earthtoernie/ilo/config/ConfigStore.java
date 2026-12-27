@@ -64,8 +64,8 @@ public class ConfigStore {
                 parseAuthMethod(props.getProperty("ssh.authMethod"), defaults.sshAuthMethod()),
                 iloKeyPath,
                 parseBool(props.getProperty("ssh.useSharedIloPassword"), defaults.useSharedIloPasswordForSsh()),
-                props.getProperty("vsp.unlockPrompt", defaults.unlockPromptPattern()),
-                props.getProperty("vsp.loginReady", defaults.loginReadyPattern()),
+                normalizeUnlockPrompt(props.getProperty("vsp.unlockPrompt", defaults.unlockPromptPattern())),
+                normalizeLoginPrompt(props.getProperty("vsp.loginReady", defaults.loginReadyPattern())),
                 props.getProperty("nas.host", defaults.nasOsHost()).trim(),
                 props.getProperty("nas.username", defaults.nasOsUsername()).trim(),
                 parseInt(props.getProperty("nas.sshPort"), defaults.nasOsSshPort()),
@@ -116,6 +116,28 @@ public class ConfigStore {
 
     private static String nonNull(String value) {
         return value == null ? "" : value;
+    }
+
+    private static String normalizeUnlockPrompt(String value) {
+        if (value == null) {
+            return "";
+        }
+        String trimmed = value.trim();
+        // Migrate obsolete legacy initramfs-tools default to empty so UI displays the modern grey default
+        if ("unlock disk dm_crypt-0:".equals(trimmed)) {
+            return "";
+        }
+        return value;
+    }
+
+    private static String normalizeLoginPrompt(String value) {
+        if (value == null) {
+            return "";
+        }
+        if (NasConfig.DEFAULT_LOGIN_PROMPT.equals(value.trim())) {
+            return "";
+        }
+        return value;
     }
 
     private static int parseInt(String value, int fallback) {

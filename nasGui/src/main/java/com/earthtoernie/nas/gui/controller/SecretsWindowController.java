@@ -123,6 +123,7 @@ public class SecretsWindowController extends BaseController implements Initializ
     @FXML private CheckBox rememberDmCryptCheck;
     @FXML private TextField unlockPromptField;
     @FXML private TextField loginReadyField;
+    @FXML private Button resetPromptPatternsButton;
 
     // Section 4: NAS OS SSH Login
     @FXML private Label nasSshSectionBadge;
@@ -841,6 +842,14 @@ public class SecretsWindowController extends BaseController implements Initializ
     @FXML
     void clearStoredKeyAction(ActionEvent event) {
         sshPrivateKeyArea.clear();
+    }
+
+    @FXML
+    void resetPromptPatternsAction(ActionEvent event) {
+        unlockPromptField.clear();
+        loginReadyField.clear();
+        footerStatusLabel.setText("Reset VSP prompt patterns to defaults ('"
+                + NasConfig.DEFAULT_UNLOCK_PROMPT + "' and '" + NasConfig.DEFAULT_LOGIN_PROMPT + "') — click Save to persist.");
     }
 
     @FXML

@@ -49,9 +49,9 @@
                             <MenuItem mnemonicParsing="false" onAction="#probeIloAction" text="Probe iLO (No Auth)"/>
                             <MenuItem mnemonicParsing="false" onAction="#testSshAction" text="Test iLO SSH Connection"/>
                             <SeparatorMenuItem/>
-                            <MenuItem mnemonicParsing="false" onAction="#powerOnAndWatchAction" text="Step 2: Power On &amp; Watch VSP"/>
-                            <MenuItem mnemonicParsing="false" onAction="#unlockDriveStepAction" text="Step 3: Unlock Main Drive (dm_crypt)"/>
-                            <MenuItem mnemonicParsing="false" onAction="#connectNasSshAction" text="Step 4: SSH Login as Administrator"/>
+                            <MenuItem mnemonicParsing="false" onAction="#powerOnAndWatchAction" text="Step 2: Power On &amp; Watch iLO VSP"/>
+                            <MenuItem mnemonicParsing="false" onAction="#unlockDriveStepAction" text="Step 3: Unlock Initial OS Boot LUKS (iLO VSP)"/>
+                            <MenuItem mnemonicParsing="false" onAction="#connectNasSshAction" text="Step 4: NAS OS SSH Login (Administrator)"/>
                             <SeparatorMenuItem/>
                             <MenuItem mnemonicParsing="false" onAction="#startAndUnlockAction" text="Auto Start &amp; Unlock (Unattended)"/>
                             <SeparatorMenuItem/>
@@ -116,18 +116,18 @@
 
                     <Label styleClass="pipeline-arrow" text="▶"/>
 
-                    <!-- STEP 3: Pre-Boot Main Drive Unlock (Contra-action: Shutdown Whole System) -->
-                    <VBox fx:id="step3Card" maxWidth="Infinity" prefWidth="245.0" spacing="4.0"
+                    <!-- STEP 3: Pre-Boot Initial OS Boot LUKS Unlock via iLO VSP (Contra-action: Shutdown Whole System) -->
+                    <VBox fx:id="step3Card" maxWidth="Infinity" prefWidth="250.0" spacing="4.0"
                           styleClass="pipeline-card, pipeline-card-idle" HBox.hgrow="ALWAYS">
                         <HBox alignment="CENTER_LEFT" spacing="6.0">
-                            <Label styleClass="step-title" text="3 · PRE-BOOT DISK UNLOCK"/>
+                            <Label styleClass="step-title" text="3 · INITIAL OS LUKS (ILO VSP)"/>
                             <Region HBox.hgrow="ALWAYS"/>
                             <Label fx:id="step3Badge" styleClass="pill-neutral" text="LOCKED"/>
                         </HBox>
-                        <Label fx:id="step3StateLabel" styleClass="step-state" text="DRIVE LOCKED"/>
+                        <Label fx:id="step3StateLabel" styleClass="step-state" text="OS BOOT LOCKED"/>
                         <Label fx:id="step3DetailLabel" styleClass="step-detail" text="Waiting for server power"/>
                         <Button fx:id="step3ActionButton" disable="true" maxWidth="Infinity" mnemonicParsing="false"
-                                onAction="#step3Action" styleClass="secondary-action-button" text="Unlock Drive"/>
+                                onAction="#step3Action" styleClass="secondary-action-button" text="Unlock Boot LUKS"/>
                     </VBox>
 
                     <Label styleClass="pipeline-arrow" text="▶"/>
@@ -227,7 +227,7 @@
                             <Label fx:id="summarySshAuthBadge" styleClass="pill-neutral" text="Checking"/>
                         </HBox>
                         <HBox alignment="CENTER_LEFT" spacing="6.0">
-                            <Label text="3. Disk Unlock"/>
+                            <Label text="3. Initial Boot LUKS"/>
                             <Region HBox.hgrow="ALWAYS"/>
                             <Label fx:id="summaryDmCryptBadge" styleClass="pill-neutral" text="Checking"/>
                         </HBox>
@@ -283,7 +283,7 @@
     <center>
         <TabPane fx:id="mainTabPane" tabClosingPolicy="UNAVAILABLE">
             <tabs>
-                <Tab fx:id="vspConsoleTab" text="Live iLO VSP Console (Pre-Boot)">
+                <Tab fx:id="vspConsoleTab" text="iLO VSP Console (Initial OS Boot LUKS)">
                     <content>
                         <VBox spacing="8.0">
                             <padding>
@@ -297,13 +297,16 @@
                                            HBox.hgrow="ALWAYS"/>
                                 <Button fx:id="sendManualInputButton" mnemonicParsing="false"
                                         onAction="#sendManualInputAction" text="Send"/>
+                                <Button fx:id="forceSendPassphraseButton" disable="true" mnemonicParsing="false"
+                                        onAction="#forceSendPassphraseAction" styleClass="warning-action-button"
+                                        text="Send OS LUKS Passphrase"/>
                                 <Button mnemonicParsing="false" onAction="#clearConsoleAction" text="Clear"/>
                             </HBox>
                         </VBox>
                     </content>
                 </Tab>
 
-                <Tab fx:id="nasSshTab" text="NAS SSH Terminal (Administrator)">
+                <Tab fx:id="nasSshTab" text="NAS OS SSH Terminal (Administrator / Post-Boot)">
                     <content>
                         <VBox spacing="8.0">
                             <padding>

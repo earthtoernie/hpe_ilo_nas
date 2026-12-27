@@ -20,12 +20,58 @@ import java.util.Properties;
 /**
  * Shared JSch session builder supporting in-keyring private keys, key files,
  * system {@code ssh-agent}, and password / keyboard-interactive authentication.
+ *
+ * <p>Includes {@code ssh-rsa} at the end of {@code PubkeyAcceptedAlgorithms} and
+ * {@code server_host_key} so HPE iLO 5 (which requires 2048-bit RSA keys and does not
+ * advertise RFC 8332 {@code server-sig-algs}) works alongside modern OpenSSH servers.</p>
  */
 public final class SshSessionFactory {
 
     private SshSessionFactory() {}
 
     public static Session openSession(SshConnectionConfig config) throws JSchException, IOException {
+        return openSession(config, false, null);
+    }
+
+    public static Session openSession(
+            SshConnectionConfig config,
+            boolean allowPasswordFallback,
+            Runnable onPasswordFallbackUsed
+    ) throws JSchException, IOException {
+        try {
+            return connectOnce(config);
+        } catch (JSchException | IOException primaryErr) {
+            boolean canFallback = allowPasswordFallback
+                    && config.authMethod() != SshAuthMethod.PASSWORD
+                    && config.fallbackPassword() != null
+                    && !config.fallbackPassword().isEmpty()
+                    && isAuthOrAgentFailure(primaryErr);
+            if (!canFallback) {
+                throw primaryErr;
+            }
+            if (onPasswordFallbackUsed != null) {
+                onPasswordFallbackUsed.run();
+            }
+            return connectOnce(config.asPasswordFallbackSession());
+        }
+    }
+
+    static Properties buildBaseSshProperties() {
+        Properties sshProps = new Properties();
+        sshProps.put("StrictHostKeyChecking", "no");
+        // HPE iLO 5 requires ssh-rsa signatures & host keys and does not send server-sig-algs;
+        // appending at the end preserves modern ed25519 / rsa-sha2-512 preference for Linux hosts.
+        sshProps.put("PubkeyAcceptedAlgorithms",
+                appendAlgorithm(JSch.getConfig("PubkeyAcceptedAlgorithms"), "ssh-rsa"));
+        sshProps.put("server_host_key",
+                appendAlgorithm(JSch.getConfig("server_host_key"), "ssh-rsa"));
+        sshProps.put("kex",
+                appendAlgorithm(JSch.getConfig("kex"), "diffie-hellman-group14-sha1"));
+        sshProps.put("MaxAuthTries", "20");
+        return sshProps;
+    }
+
+    private static Session connectOnce(SshConnectionConfig config) throws JSchException, IOException {
         String sshHost = IloTarget.parse(config.host()).sshHost();
         if (sshHost.isBlank()) {
             throw new IOException("SSH host / URL is empty.");
@@ -35,8 +81,7 @@ public final class SshSessionFactory {
         }
 
         JSch jsch = new JSch();
-        Properties sshProps = new Properties();
-        sshProps.put("StrictHostKeyChecking", "no");
+        Properties sshProps = buildBaseSshProperties();
 
         SshAuthMethod method = config.authMethod();
         switch (method) {
@@ -104,6 +149,32 @@ public final class SshSessionFactory {
                 ? passphrase.getBytes(StandardCharsets.UTF_8)
                 : null;
         jsch.addIdentity("keyring-ssh-key", keyBytes, null, passBytes);
+    }
+
+    private static boolean isAuthOrAgentFailure(Exception err) {
+        String msg = err.getMessage();
+        if (msg == null) {
+            return false;
+        }
+        return msg.contains("Auth fail")
+                || msg.contains("Auth cancel")
+                || msg.contains("Too many authentication failures")
+                || msg.contains("SSH_AUTH_SOCK")
+                || msg.contains("ssh-agent")
+                || msg.contains("not readable")
+                || msg.contains("No SSH private key");
+    }
+
+    private static String appendAlgorithm(String existing, String alg) {
+        if (existing == null || existing.isBlank()) {
+            return alg;
+        }
+        for (String part : existing.split(",")) {
+            if (part.trim().equals(alg)) {
+                return existing;
+            }
+        }
+        return existing + "," + alg;
     }
 
     private static byte[] normalizePemBytes(String content) {

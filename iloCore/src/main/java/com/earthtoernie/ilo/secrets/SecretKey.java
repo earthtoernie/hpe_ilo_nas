@@ -45,29 +45,29 @@ public enum SecretKey {
     ),
     DMCRYPT_PASSPHRASE(
             "dmcrypt-passphrase",
-            "NAS Disk Unlock (dm_crypt) Passphrase",
-            "3. Pre-Boot Disk Unlock",
-            "Sent over VSP serial console to unlock encrypted OS boot disk",
+            "Initial OS Boot LUKS Passphrase (iLO VSP)",
+            "3. Pre-Boot OS LUKS (iLO VSP)",
+            "Unlocks only the primary OS boot drive over iLO VSP (separate from secondary NAS data disks)",
             true
     ),
     NAS_SSH_HOST(
             "nas-ssh-host",
             "NAS OS Host / IP",
-            "4. NAS OS SSH Login",
+            "4. Post-Boot NAS OS SSH",
             "Hostname or IP of the booted NAS Linux OS for SSH login",
             false
     ),
     NAS_SSH_USERNAME(
             "nas-ssh-username",
             "NAS OS SSH Username",
-            "4. NAS OS SSH Login",
+            "4. Post-Boot NAS OS SSH",
             "Administrator username on the booted NAS Linux OS",
             false
     ),
     NAS_SSH_PASSWORD(
             "nas-ssh-password",
             "NAS OS Administrator Password",
-            "4. NAS OS SSH Login",
+            "4. Post-Boot NAS OS SSH",
             "SSH password for logging into the booted NAS OS administrator account",
             true
     );
