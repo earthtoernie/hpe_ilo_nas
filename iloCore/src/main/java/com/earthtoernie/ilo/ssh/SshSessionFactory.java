@@ -130,13 +130,27 @@ public final class SshSessionFactory {
         session.setServerAliveInterval(10_000);
         session.setServerAliveCountMax(3);
 
+        StringBuilder serverBanner = new StringBuilder();
         if (method == SshAuthMethod.PASSWORD) {
             session.setPassword(config.password());
-            session.setUserInfo(new PasswordUserInfo(config.password()));
+            session.setUserInfo(new PasswordUserInfo(config.password(), serverBanner));
+        } else {
+            session.setUserInfo(new BannerOnlyUserInfo(serverBanner));
         }
 
-        session.connect(config.connectTimeoutMs());
-        return session;
+        try {
+            session.connect(config.connectTimeoutMs());
+            return session;
+        } catch (JSchException e) {
+            String banner = serverBanner.toString().strip();
+            String lowerBanner = banner.toLowerCase();
+            if (lowerBanner.contains("system is booting up")
+                    || lowerBanner.contains("unprivileged users are not permitted")
+                    || lowerBanner.contains("nologin")) {
+                throw new IOException("NAS OS is still finishing systemd boot (/run/nologin): " + banner, e);
+            }
+            throw e;
+        }
     }
 
     public static void addInMemoryIdentity(JSch jsch, String privateKeyContent, String passphrase)
@@ -189,18 +203,38 @@ public final class SshSessionFactory {
         return path;
     }
 
-    private record PasswordUserInfo(String password) implements UserInfo, UIKeyboardInteractive {
+    private record BannerOnlyUserInfo(StringBuilder bannerSink) implements UserInfo {
+        @Override public String getPassphrase() { return null; }
+        @Override public String getPassword() { return null; }
+        @Override public boolean promptPassword(String message) { return false; }
+        @Override public boolean promptPassphrase(String message) { return false; }
+        @Override public boolean promptYesNo(String message) { return true; }
+        @Override public void showMessage(String message) {
+            if (message != null && !message.isBlank()) {
+                bannerSink.append(message).append(' ');
+            }
+        }
+    }
+
+    private record PasswordUserInfo(String password, StringBuilder bannerSink) implements UserInfo, UIKeyboardInteractive {
         @Override public String getPassphrase() { return null; }
         @Override public String getPassword() { return password; }
         @Override public boolean promptPassword(String message) { return true; }
         @Override public boolean promptPassphrase(String message) { return false; }
         @Override public boolean promptYesNo(String message) { return true; }
-        @Override public void showMessage(String message) {}
+        @Override public void showMessage(String message) {
+            if (message != null && !message.isBlank()) {
+                bannerSink.append(message).append(' ');
+            }
+        }
 
         @Override
         public String[] promptKeyboardInteractive(
                 String destination, String name, String instruction, String[] prompt, boolean[] echo
         ) {
+            if (instruction != null && !instruction.isBlank()) {
+                bannerSink.append(instruction).append(' ');
+            }
             if (prompt == null || prompt.length == 0) {
                 return new String[0];
             }

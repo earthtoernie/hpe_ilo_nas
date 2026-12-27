@@ -85,11 +85,17 @@ Instead of driving everything blindly through SSH `expect` scripts, the app pair
    # Register BOTH physical monitor (tty0) and iLO VSP (ttyS0 @ 115200 8N1) as active kernel consoles
    GRUB_CMDLINE_LINUX="console=tty0 console=ttyS0,115200n8"
 
-   # Leave GRUB_TERMINAL commented out on HPE ProLiant UEFI systems:
-   # HPE BIOS (VirtualSerialPort=Com1Irq4, SerialConsolePort=Auto) ALREADY mirrors UEFI GRUB
-   # to both physical VGA and COM1 (vsp) without double-echoing keystrokes.
+   # Leave GRUB_TERMINAL commented out on HPE ProLiant UEFI systems (see why below):
    #GRUB_TERMINAL=console
    ```
+   > **Why `#GRUB_TERMINAL=console` is left commented out (the UEFI + GRUB "Double-Echo" problem):**
+   > - Generic Linux serial tutorials often tell you to set `GRUB_TERMINAL="console serial"`. That advice applies to machines **without** firmware serial redirection, where GRUB itself must open the `0x3F8` (`COM1`) UART directly.
+   > - On **HPE ProLiant UEFI servers** (`VirtualSerialPort=Com1Irq4`, `SerialConsolePort=Auto`), HPE's UEFI firmware (`ConSplitterDxe`) **already multiplexes** UEFI `ConOut`/`ConIn` across **both** physical VGA/USB and `COM1` (`vsp`) while UEFI Boot Services are running. With `#GRUB_TERMINAL=console` left at its default, GRUB writes once to UEFI `ConOut` and HPE firmware mirrors it cleanly to both your monitor and `vsp`.
+   > - If you *also* enable `GRUB_TERMINAL="console serial"` on HPE UEFI, **two drivers talk to `COM1` (`0x3F8`) at the same time**:
+   >   1. **Double-echoed / garbled output (`TX`)**: Every character GRUB prints is sent once through UEFI `ConOut` (which HPE firmware transmits out `COM1`) **and** a second time through GRUB's own `0x3F8` `serial` driver—producing duplicated characters (`GGRRUUBB`) and colliding ANSI escape sequences on `vsp`.
+   >   2. **Corrupted keystrokes (`RX` FIFO race)**: When you type in `vsp` (especially multi-byte keys like `Down Arrow` = `ESC [ B`), HPE's UEFI serial timer and GRUB's `0x3F8` poller compete for bytes from the same UART receive FIFO, splitting escape codes into stray `ESC` presses or dropping letters.
+   > - **Why `GRUB_CMDLINE_LINUX="console=tty0 console=ttyS0,115200n8"` never double-echoes**: As soon as GRUB boots Linux, the kernel's EFI stub calls UEFI `ExitBootServices()`, which **terminates HPE UEFI serial redirection completely**. From that exact handoff forward, only the Linux kernel drives `tty0` and `ttyS0`—giving you seamless dual display + serial across BIOS → GRUB → pre-boot LUKS → OS `login:` with zero overlap.
+   >
    > **How dual `console=` ordering works in Linux:**
    > - Kernel messages and **`systemd-tty-ask-password-agent` (your pre-boot LUKS prompt)** attach to **every** console listed in `/sys/class/tty/console/active`—so **both** the physical monitor (`tty0`) and iLO `vsp` (`ttyS0`) display `Please enter passphrase for disk ...` and accept your passphrase simultaneously.
    > - Whichever `console=` is listed **last** becomes `/dev/console` (where `systemd` prints `[  OK  ] Started ...` service lines):
@@ -303,6 +309,7 @@ After adding `console=tty0 console=ttyS0,115200n8` to `/etc/default/grub` and ru
 | Physical monitor shows `Please enter passphrase for disk ...`, but VSP prints 0 bytes after GRUB and ignores `Unlock Boot LUKS` | Linux kernel lacks `console=ttyS0,115200n8`, so `systemd-tty-ask-password-agent` only attached to `/dev/tty0` (VGA) | Complete **[Step A](#step-a--enable-simultaneous-display-tty0--serial-ttys0-in-grub-on-the-nas-host)** once (`/etc/default/grub` + `sudo update-grub`). |
 | `Virtual Serial Port is currently in use by another session` | A previous SSH session did not detach VSP cleanly | Handled automatically (`VspAutomation` runs `stop /system1/oemHPE_vsp1` and retries `vsp`). Manually: SSH to iLO and run `stop /system1/oemHPE_vsp1`. |
 | `Test iLO SSH` says `Auth fail for methods 'password,publickey'` | Selected SSH key is not uploaded to iLO 5 (or is `ed25519` instead of 2048-bit `ssh-rsa`) | Either upload a 2048-bit RSA `.pub` key to iLO 5 (**[Step B](#step-b--special-hpe-ilo-5--bios-configurations-for-virtual-serial-port--vsp-buffer)**) or switch Section 2 to **`SSH Password`**. |
+| `nas.localdomain:22` responds to ping/TCP right after LUKS unlock, yet manual `ssh administrator@nas.localdomain` briefly rejects login for ~90s | On 4-NIC ProLiant servers with unplugged spare ports, Ubuntu's `ssh.socket` opens TCP 22 early while `systemd-networkd-wait-online.service` holds `/run/nologin` for up to 2 min before `nas login:` appears | Handled automatically in the app (`VspAutomation` waits for `nas login:` / verified SSH readiness, and **`SSH Login`** waits through `/run/nologin`). Optional speedup on NAS: mark unused NICs `optional: true` in `/etc/netplan/*.yaml`. |
 | Server sitting at `grub>` prompt | Raw `ESC` reached UEFI GRUB during boot | Type `normal` in the VSP console *Send* bar and press Enter, then press Enter again to boot Ubuntu. |
 | App launches with `0 of 10 items stored in Keyring` after restarting `gnome-keyring-daemon` | GNOME `Login` keyring is locked mid-session | Open Ubuntu's *Passwords and Keys* (`seahorse`), unlock **Login** with your Ubuntu password, then click `Secrets → Reload Saved Secrets`. |
 

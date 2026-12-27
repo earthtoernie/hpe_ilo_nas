@@ -47,7 +47,7 @@ public class VspAutomation {
     private static final long DEFAULT_SILENT_ATTACH_CHECK_MS = 2200;
     private static final long DEFAULT_TAB_PROBE_WAIT_MS = 650;
     private static final long DEFAULT_POST_ENTER_WAIT_MS = 850;
-    private static final long DEFAULT_OS_PROBE_INTERVAL_MS = 2500;
+    private static final long DEFAULT_OS_PROBE_INTERVAL_MS = 8000;
 
     private static final List<String> BUILTIN_UNLOCK_PATTERNS_LOWER = List.of(
             "unlock disk",
@@ -222,8 +222,9 @@ public class VspAutomation {
 
                 long now = System.currentTimeMillis();
 
-                // Background probe of NAS OS SSH server to detect OS boot completion
+                // Background probe of NAS OS SSH server when COM1 is quiet to detect OS boot completion
                 if (insideVsp && (waitingForLoginAfterPassphrase || handleMissedPromptOnQuietAttach)
+                        && (now - lastHostActivityMs) >= osProbeIntervalMs
                         && (now - lastOsProbeAtMs) >= osProbeIntervalMs
                         && osProbeInFlight.compareAndSet(false, true)) {
                     lastOsProbeAtMs = now;

@@ -446,8 +446,9 @@ public class NasManagerService implements AutoCloseable {
                 testNasOsSshConnection(config, credentials, host);
                 return true;
             } catch (IOException ignored) {
-                // Even if auth didn't match, an SSH-2.0 banner on the NAS OS IP means the OS booted past initramfs
-                return true;
+                // During Ubuntu's systemd-networkd-wait-online /run/nologin window, ssh.socket opens TCP 22
+                // before non-root logins are permitted; wait until SSH auth succeeds (or 'login:' lands on ttyS0).
+                return false;
             }
         }
         return true;

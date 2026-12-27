@@ -1148,7 +1148,7 @@ public class MainWindowController extends BaseController implements Initializabl
                         cfgSnapshot,
                         credsSnapshot,
                         fallbackHost,
-                        14,
+                        135,
                         output -> Platform.runLater(() -> appendNasTerminalRaw(output)),
                         statusMsg -> Platform.runLater(() -> {
                             nasTerminalStatusLabel.setText(statusMsg);

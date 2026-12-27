@@ -67,9 +67,7 @@ To make `systemd-cryptsetup` display the LUKS prompt and accept the passphrase o
    ```ini
    GRUB_CMDLINE_LINUX_DEFAULT=""
    GRUB_CMDLINE_LINUX="console=tty0 console=ttyS0,115200n8"
-   # Leave #GRUB_TERMINAL=console commented out on HPE ProLiant UEFI systems:
-   # UEFI BIOS serial redirection (VirtualSerialPort=Com1Irq4, SerialConsolePort=Auto)
-   # already mirrors GRUB to both VGA and COM1 without double-echoing characters.
+   # Leave #GRUB_TERMINAL=console commented out on HPE ProLiant UEFI systems (see note below)
    ```
    *(Note: Never omit `console=tty0` from `GRUB_CMDLINE_LINUX`, or the physical monitor will stop receiving kernel/LUKS prompts. With both listed, `/sys/class/tty/console/active` contains `tty0 ttyS0`, and `systemd-tty-ask-password-agent --watch --console` prompts and reads input on **both** the physical monitor and iLO `vsp` simultaneously. Whichever `console=` is listed last receives `[  OK  ]` systemd service status lines—swap to `console=ttyS0,115200n8 console=tty0` if you prefer `[  OK  ]` lines on the physical monitor.)*
 3. Regenerate GRUB config and enable post-boot serial `login:` on `ttyS0`:
@@ -77,6 +75,16 @@ To make `systemd-cryptsetup` display the LUKS prompt and accept the passphrase o
    sudo update-grub
    sudo systemctl enable --now serial-getty@ttyS0.service
    ```
+
+### Why `#GRUB_TERMINAL=console` Avoids Double-Echoing on HPE ProLiant UEFI
+
+Generic BIOS serial guides often recommend adding `GRUB_TERMINAL="console serial"` and `GRUB_SERIAL_COMMAND="serial --speed=115200 --unit=0 ..."`. On **HPE ProLiant UEFI** systems (`VirtualSerialPort=Com1Irq4`, `SerialConsolePort=Auto`), leaving `#GRUB_TERMINAL=console` commented out is deliberate:
+
+1. **Before `ExitBootServices()` (BIOS POST & UEFI GRUB)**: HPE's UEFI `ConSplitter` firmware already mirrors UEFI `ConOut`/`ConIn` (`SimpleTextOutput` / `SimpleTextInput`) to **both** physical VGA/USB and `COM1` (`0x3F8` → iLO `vsp`). When `grubx64.efi` uses the default UEFI `console`, both the physical monitor and `vsp` render the GRUB menu cleanly.
+2. **What causes "double-echo" if `GRUB_TERMINAL="console serial"` is enabled on UEFI**:
+   - **Double TX**: GRUB writes each character/ANSI sequence to UEFI `ConOut` (which HPE firmware writes to `0x3F8`) *and* writes a second copy directly to `0x3F8` via GRUB's `serial` driver, interleaving duplicate characters (`GGRRUUBB`) and corrupting VT100 cursor positioning on `vsp`.
+   - **Split RX**: Both HPE's UEFI timer-polled serial driver and GRUB's direct `0x3F8` driver read from the same UART receive FIFO, splitting multi-byte ANSI sequences (like `ESC [ B` for Down Arrow) into raw `ESC` characters or dropping keystrokes.
+3. **After `ExitBootServices()` (Linux Kernel, `dracut` LUKS, and Ubuntu `agetty`)**: Calling `ExitBootServices()` shuts down HPE's UEFI serial splitter completely, so `GRUB_CMDLINE_LINUX="console=tty0 console=ttyS0,115200n8"` takes sole ownership of `tty0` and `ttyS0` with zero duplication and zero blind spot.
 
 ---
 

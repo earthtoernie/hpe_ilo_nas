@@ -105,18 +105,26 @@ public class NasSshSession {
                 break;
             } catch (JSchException | IOException e) {
                 String msg = e.getMessage() != null ? e.getMessage() : "";
-                boolean retryable = (msg.contains("Connection refused") || msg.contains("timeout") || msg.contains("No route"))
-                        && System.currentTimeMillis() < deadline;
+                boolean bootingNologin = msg.contains("/run/nologin")
+                        || msg.contains("System is booting up")
+                        || msg.contains("finishing systemd boot");
+                boolean socketWait = msg.contains("Connection refused")
+                        || msg.contains("timeout")
+                        || msg.contains("No route")
+                        || msg.contains("Connection reset");
+                boolean retryable = (bootingNologin || socketWait) && System.currentTimeMillis() < deadline;
                 if (!retryable) {
                     throw (e instanceof IOException io)
                             ? io
                             : new IOException("NAS SSH login failed: " + e.getMessage(), e);
                 }
                 if (onStatus != null) {
-                    onStatus.accept("Waiting for NAS OS sshd on " + host + ":" + config.port() + "...");
+                    onStatus.accept(bootingNologin
+                            ? "NAS sshd is up — waiting for Ubuntu boot to clear /run/nologin..."
+                            : "Waiting for NAS OS sshd on " + host + ":" + config.port() + "...");
                 }
                 try {
-                    Thread.sleep(2000);
+                    Thread.sleep(bootingNologin ? 3000 : 2000);
                 } catch (InterruptedException ie) {
                     Thread.currentThread().interrupt();
                     throw new IOException("Interrupted while waiting for NAS SSH.", ie);

@@ -81,7 +81,10 @@ public record NasCredentials(
     }
 
     public String effectiveSshPassword(boolean useSharedIloPassword) {
-        return useSharedIloPassword ? iloPassword : separateSshPassword;
+        if (useSharedIloPassword || separateSshPassword.isEmpty()) {
+            return iloPassword;
+        }
+        return separateSshPassword;
     }
 
     public String effectiveNasHost(NasConfig config, String fallbackRedfishHostName) {
@@ -105,7 +108,10 @@ public record NasCredentials(
     }
 
     public String effectiveNasPassword(boolean useIloPasswordForNasSsh) {
-        return useIloPasswordForNasSsh ? iloPassword : nasOsPassword;
+        if (useIloPasswordForNasSsh || nasOsPassword.isEmpty()) {
+            return iloPassword;
+        }
+        return nasOsPassword;
     }
 
     public boolean isSshConfigured(NasConfig config) {
