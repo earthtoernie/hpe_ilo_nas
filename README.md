@@ -11,6 +11,44 @@ It replaces the original `expect` bash scripts (preserved in [`archive/`](archiv
 
 ---
 
+## Quick SSH, VSP & Redfish REST Cheat Sheet
+
+> These commands are also shown up-front in the app's left sidebar (**`QUICK CLI & REST`**) and as one-click copyable commands in **`Help → Quick SSH & Redfish REST Tips...`** (`Ctrl+T` or **`REST & Tips...`**).
+
+```bash
+# 1. SSH to the booted NAS Linux host (post-boot administration & secondary data disks)
+ssh administrator@nas.localdomain
+
+# 2. SSH to HPE iLO 5 & attach Virtual Serial Port (COM1 / pre-boot initial OS LUKS)
+ssh Administrator@ilo.localdomain
+# (If authenticating with a 2048-bit RSA key on modern OpenSSH:)
+ssh -o PubkeyAcceptedAlgorithms=+ssh-rsa -o HostKeyAlgorithms=+ssh-rsa Administrator@ilo.localdomain
+# At </>hpiLO-> prompt:
+#   vsp                         -> Attach live COM1 serial console (press 'Esc (' to detach)
+#   vsp log                     -> View BMC serial ring buffer ('D' dump, 'L' last page, 'Ctrl-Q' quit)
+#   stop /system1/oemHPE_vsp1   -> Reclaim a locked/stale VSP session
+
+# 3. HPE iLO 5 Redfish REST commands (HTTPS + JSON)
+# Unauthenticated discovery probe (server model, iLO 5 & Redfish versions)
+curl -sk https://ilo.localdomain/redfish/v1/ | jq .
+
+# Check hardware PowerState, BIOS PostState, and Health
+curl -sk -u Administrator https://ilo.localdomain/redfish/v1/Systems/1/ \
+  | jq '{PowerState, PostState: .Oem.Hpe.PostState, Health: .Status.HealthRollup}'
+
+# Check live power draw (Watts)
+curl -sk -u Administrator https://ilo.localdomain/redfish/v1/Chassis/1/Power/ \
+  | jq '.PowerControl[0].PowerConsumedWatts'
+
+# Power On / Clean ACPI Graceful Shutdown
+curl -sk -u Administrator -X POST https://ilo.localdomain/redfish/v1/Systems/1/Actions/ComputerSystem.Reset/ \
+  -H 'Content-Type: application/json' -d '{"ResetType":"On"}'
+curl -sk -u Administrator -X POST https://ilo.localdomain/redfish/v1/Systems/1/Actions/ComputerSystem.Reset/ \
+  -H 'Content-Type: application/json' -d '{"ResetType":"GracefulShutdown"}'
+```
+
+---
+
 ## Documentation & Guides
 
 - **[USER_MANUAL.md](USER_MANUAL.md)** — **Start here:** One-time NAS GRUB & iLO setup steps, verification commands, credential configuration, daily 4-step pipeline usage, verification checklist, and troubleshooting.

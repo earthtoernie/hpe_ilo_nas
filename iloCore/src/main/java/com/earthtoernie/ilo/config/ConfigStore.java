@@ -56,6 +56,9 @@ public class ConfigStore {
                 props.getProperty("keyring.rememberIloPassword"));
         String iloKeyPath = props.getProperty("ssh.privateKeyPath", defaults.sshPrivateKeyPath()).trim();
 
+        String rawNasHost = props.getProperty("nas.host", defaults.nasOsHost()).trim();
+        String effectiveNasHost = rawNasHost.isEmpty() ? defaults.nasOsHost() : rawNasHost;
+
         return new NasConfig(
                 props.getProperty("ilo.host", defaults.iloHost()).trim(),
                 props.getProperty("ilo.username", defaults.iloUsername()).trim(),
@@ -66,7 +69,7 @@ public class ConfigStore {
                 parseBool(props.getProperty("ssh.useSharedIloPassword"), defaults.useSharedIloPasswordForSsh()),
                 normalizeUnlockPrompt(props.getProperty("vsp.unlockPrompt", defaults.unlockPromptPattern())),
                 normalizeLoginPrompt(props.getProperty("vsp.loginReady", defaults.loginReadyPattern())),
-                props.getProperty("nas.host", defaults.nasOsHost()).trim(),
+                effectiveNasHost,
                 props.getProperty("nas.username", defaults.nasOsUsername()).trim(),
                 parseInt(props.getProperty("nas.sshPort"), defaults.nasOsSshPort()),
                 parseAuthMethod(props.getProperty("nas.sshAuthMethod"), defaults.nasOsSshAuthMethod()),

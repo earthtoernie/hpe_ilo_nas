@@ -8,6 +8,24 @@ This manual covers:
 
 ---
 
+## Quick Front-Page CLI & Redfish REST Reference
+
+*(Also accessible inside the app via the compact **`QUICK CLI & REST`** sidebar box or **`Help → Quick SSH & Redfish REST Tips...` / `Ctrl+T`**.)*
+
+| Target | Command |
+| --- | --- |
+| **NAS Host SSH** *(post-boot OS & secondary disks)* | `ssh administrator@nas.localdomain` |
+| **HPE iLO 5 SSH** *(password)* | `ssh Administrator@ilo.localdomain` |
+| **HPE iLO 5 SSH** *(2048-bit RSA key)* | `ssh -o PubkeyAcceptedAlgorithms=+ssh-rsa -o HostKeyAlgorithms=+ssh-rsa Administrator@ilo.localdomain` |
+| **iLO VSP Console Commands** *(at `</>hpiLO->`)* | `vsp` *(attach `COM1`)* · `Esc (` *(detach)* · `vsp log` *(view serial buffer)* · `stop /system1/oemHPE_vsp1` *(clear busy lock)* |
+| **Redfish Probe** *(no auth)* | `curl -sk https://ilo.localdomain/redfish/v1/ \| jq .` |
+| **Redfish Power / POST / Health** | `curl -sk -u Administrator https://ilo.localdomain/redfish/v1/Systems/1/ \| jq '{PowerState, PostState: .Oem.Hpe.PostState, Health: .Status.HealthRollup}'` |
+| **Redfish Power Consumption** | `curl -sk -u Administrator https://ilo.localdomain/redfish/v1/Chassis/1/Power/ \| jq '.PowerControl[0].PowerConsumedWatts'` |
+| **Redfish Power On** | `curl -sk -u Administrator -X POST https://ilo.localdomain/redfish/v1/Systems/1/Actions/ComputerSystem.Reset/ -H 'Content-Type: application/json' -d '{"ResetType":"On"}'` |
+| **Redfish Graceful Shutdown** | `curl -sk -u Administrator -X POST https://ilo.localdomain/redfish/v1/Systems/1/Actions/ComputerSystem.Reset/ -H 'Content-Type: application/json' -d '{"ResetType":"GracefulShutdown"}'` |
+
+---
+
 ## 1. Architecture & Two-Stage Disk Encryption Overview
 
 Your HPE ProLiant NAS uses **two separate encryption/access layers**, reflected directly in the app's 4-step top status bar:
@@ -48,34 +66,34 @@ Instead of driving everything blindly through SSH `expect` scripts, the app pair
 
 ### Step A — Enable Simultaneous Display (`tty0`) + Serial (`ttyS0`) in GRUB on the NAS Host
 
-> **Yes — this one-time manual step must be run on the booted NAS Linux host** (not on your desktop workstation).
+> **Status on `nas.localdomain`:** **Already applied and verified live!** `/etc/default/grub` has been backed up to `/etc/default/grub.bak`, updated with `GRUB_CMDLINE_LINUX="console=tty0 console=ttyS0,115200n8"`, regenerated into `/boot/grub/grub.cfg` via `sudo update-grub`, and `serial-getty@ttyS0.service` is `enabled` and `active` (`nas login:` verified over HPE iLO 5 `vsp`). Keep the reference below if you ever reinstall Ubuntu or migrate to another host.
 >
-> **Why this is required:** HPE BIOS redirects `COM1` (`vsp`) automatically during BIOS POST and UEFI GRUB, **but UEFI serial redirection stops as soon as Linux boots (`ExitBootServices()`)**. Adding **both** `tty0` (physical monitor) and `ttyS0,115200n8` (iLO VSP `COM1`) to GRUB ensures **both the physical display and iLO serial port work at the same time** across GRUB, the pre-boot LUKS prompt, and post-boot `login:`.
+> **Why this is required:** HPE BIOS redirects `COM1` (`vsp`) automatically during BIOS POST and UEFI GRUB, **but UEFI serial redirection stops as soon as Linux boots (`ExitBootServices()`)**. Adding **both** `tty0` (physical monitor) and `ttyS0,115200n8` (iLO VSP `COM1`) to `GRUB_CMDLINE_LINUX` ensures **both the physical display and iLO serial port work at the same time** across GRUB, the pre-boot LUKS prompt, and post-boot `login:`.
 
-#### Manual Procedure (run once on the NAS Linux host)
+#### Manual Procedure (run once on the NAS Linux host: `ssh administrator@nas.localdomain`)
 
-1. Unlock the current pre-boot LUKS screen once using a physical keyboard attached to the NAS (or HPE iLO 5's HTML5 Integrated Remote Console at `https://<ilo-host>/irc.html`) and log into Ubuntu on the NAS.
+1. Log into Ubuntu on the NAS (`ssh administrator@nas.localdomain`, or unlock once via physical keyboard / HPE iLO 5 HTML5 Integrated Remote Console at `https://<ilo-host>/irc.html`).
 2. Back up `/etc/default/grub` and open it in an editor:
    ```bash
    sudo cp /etc/default/grub /etc/default/grub.bak
    sudo nano /etc/default/grub
    ```
-3. Configure `/etc/default/grub` for **dual display + serial** (never set `serial` without `console`/`tty0`, or the physical display would go quiet):
+3. Configure `/etc/default/grub` for **dual display + serial** (never specify `ttyS0` without `tty0`, or the physical display would stop receiving prompts):
    ```ini
-   # 1. Remove 'quiet splash' so Plymouth graphical splash does not block systemd's multi-console LUKS prompt
    GRUB_CMDLINE_LINUX_DEFAULT=""
 
-   # 2. Register BOTH physical monitor (tty0) and iLO VSP (ttyS0 @ 115200 8N1) as active kernel consoles
+   # Register BOTH physical monitor (tty0) and iLO VSP (ttyS0 @ 115200 8N1) as active kernel consoles
    GRUB_CMDLINE_LINUX="console=tty0 console=ttyS0,115200n8"
 
-   # 3. Show the GRUB boot menu on BOTH the physical display ('console') and serial port ('serial')
-   GRUB_TERMINAL="console serial"
-   GRUB_SERIAL_COMMAND="serial --speed=115200 --unit=0 --word=8 --parity=no --stop=1"
+   # Leave GRUB_TERMINAL commented out on HPE ProLiant UEFI systems:
+   # HPE BIOS (VirtualSerialPort=Com1Irq4, SerialConsolePort=Auto) ALREADY mirrors UEFI GRUB
+   # to both physical VGA and COM1 (vsp) without double-echoing keystrokes.
+   #GRUB_TERMINAL=console
    ```
    > **How dual `console=` ordering works in Linux:**
    > - Kernel messages and **`systemd-tty-ask-password-agent` (your pre-boot LUKS prompt)** attach to **every** console listed in `/sys/class/tty/console/active`—so **both** the physical monitor (`tty0`) and iLO `vsp` (`ttyS0`) display `Please enter passphrase for disk ...` and accept your passphrase simultaneously.
    > - Whichever `console=` is listed **last** becomes `/dev/console` (where `systemd` prints `[  OK  ] Started ...` service lines):
-   >   - `console=tty0 console=ttyS0,115200n8` *(recommended above)* streams `[  OK  ]` service lines to **iLO VSP** while still showing kernel messages, the LUKS prompt, and `tty1` login on the physical monitor.
+   >   - `console=tty0 console=ttyS0,115200n8` *(applied on `nas.localdomain`)* streams `[  OK  ]` service lines to **iLO VSP** while still showing kernel messages, the LUKS prompt, and `tty1` login on the physical monitor.
    >   - Swap to `console=ttyS0,115200n8 console=tty0` if you prefer `[  OK  ]` service lines on the **physical monitor** (iLO VSP will still receive kernel messages, the LUKS prompt, and the `ttyS0` `login:` prompt).
 4. Rebuild the GRUB configuration on the NAS:
    ```bash
@@ -90,9 +108,9 @@ Instead of driving everything blindly through SSH `expect` scripts, the app pair
 
 1. **Before rebooting**, confirm both `console=tty0` and `console=ttyS0,115200n8` were written into `/boot/grub/grub.cfg`:
    ```bash
-   sudo grep -E '^\s*(terminal_(input|output)|linux\s+)' /boot/grub/grub.cfg | head -n 6
+   sudo grep -E '^\s*linux\s+' /boot/grub/grub.cfg | head -n 4
    ```
-   *Expected:* `terminal_input console serial`, `terminal_output console serial`, and `linux ... console=tty0 console=ttyS0,115200n8`.
+   *Expected:* `linux /vmlinuz-... console=tty0 console=ttyS0,115200n8`.
 
 2. **After rebooting**, confirm Linux activated **both** consoles simultaneously:
    ```bash

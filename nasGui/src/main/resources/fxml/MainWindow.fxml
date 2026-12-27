@@ -75,6 +75,12 @@
                     </Menu>
                     <Menu mnemonicParsing="false" text="Help">
                         <items>
+                            <MenuItem mnemonicParsing="false" onAction="#openQuickTipsAction" text="Quick SSH &amp; Redfish REST Tips...">
+                                <accelerator>
+                                    <KeyCodeCombination alt="UP" control="UP" meta="UP" shift="UP" shortcut="DOWN" code="T"/>
+                                </accelerator>
+                            </MenuItem>
+                            <SeparatorMenuItem/>
                             <MenuItem mnemonicParsing="false" onAction="#aboutAction" text="About"/>
                         </items>
                     </Menu>
@@ -181,6 +187,20 @@
 
                     <Label fx:id="keyringStatusLabel" maxWidth="Infinity" styleClass="keyring-badge"
                            text="Vault: Detecting..."/>
+
+                    <!-- Up-front compact Quick SSH & REST Tips box -->
+                    <VBox spacing="4.0" styleClass="summary-card">
+                        <HBox alignment="CENTER_LEFT" spacing="6.0">
+                            <Label styleClass="card-title" text="QUICK CLI &amp; REST"/>
+                            <Region HBox.hgrow="ALWAYS"/>
+                            <Button fx:id="quickTipsButton" mnemonicParsing="false" onAction="#openQuickTipsAction"
+                                    styleClass="secondary-action-button" text="REST &amp; Tips..."/>
+                        </HBox>
+                        <Label fx:id="frontNasSshTipLabel" styleClass="front-tip-code" wrapText="true"
+                               text="Host: ssh administrator@nas.localdomain"/>
+                        <Label fx:id="frontIloSshTipLabel" styleClass="front-tip-code" wrapText="true"
+                               text="iLO:  ssh Administrator@ilo.localdomain"/>
+                    </VBox>
 
                     <Label styleClass="section-header" text="CONFIGURED TARGETS"/>
                     <VBox spacing="6.0" styleClass="summary-card">

@@ -56,23 +56,26 @@ After Ubuntu's transition to **GRUB 2.14 + `dracut` + `systemd-cryptsetup`**, if
   `Please enter passphrase for disk Samsung_SSD_870 (dm_crypt-0): (press TAB for no echo)`
 - Meanwhile `COM1` (`/dev/ttyS0` on iLO `vsp`) receives **0 bytes** and ignores all keystrokes after GRUB exits.
 
-To make `systemd-cryptsetup` display the LUKS prompt and accept the passphrase on **both** the physical monitor (`tty0`) **and** HPE iLO SSH `vsp` (`ttyS0`) simultaneously:
+To make `systemd-cryptsetup` display the LUKS prompt and accept the passphrase on **both** the physical monitor (`tty0`) **and** HPE iLO SSH `vsp` (`ttyS0`) simultaneously *(now configured and verified on `nas.localdomain`)*:
 
-1. Once booted into Ubuntu on the NAS, edit `/etc/default/grub`:
+1. Over SSH on the booted NAS (`ssh administrator@nas.localdomain`), edit `/etc/default/grub`:
    ```bash
+   sudo cp /etc/default/grub /etc/default/grub.bak
    sudo nano /etc/default/grub
    ```
-2. Ensure `/etc/default/grub` configures **both** the physical display (`console` / `tty0`) and serial port (`serial` / `ttyS0,115200n8`) so both work simultaneously across GRUB and Linux:
+2. Ensure `/etc/default/grub` configures **both** the physical display (`tty0`) and serial port (`ttyS0,115200n8`) so both work simultaneously across GRUB and Linux:
    ```ini
    GRUB_CMDLINE_LINUX_DEFAULT=""
    GRUB_CMDLINE_LINUX="console=tty0 console=ttyS0,115200n8"
-   GRUB_TERMINAL="console serial"
-   GRUB_SERIAL_COMMAND="serial --speed=115200 --unit=0 --word=8 --parity=no --stop=1"
+   # Leave #GRUB_TERMINAL=console commented out on HPE ProLiant UEFI systems:
+   # UEFI BIOS serial redirection (VirtualSerialPort=Com1Irq4, SerialConsolePort=Auto)
+   # already mirrors GRUB to both VGA and COM1 without double-echoing characters.
    ```
-   *(Note: Never omit `console` from `GRUB_TERMINAL` or `console=tty0` from `GRUB_CMDLINE_LINUX`, or the physical monitor will stop updating. With both listed, `/sys/class/tty/console/active` contains `tty0 ttyS0`, and `systemd-tty-ask-password-agent --watch --console` prompts and reads input on **both** the physical monitor and iLO `vsp` simultaneously. Whichever `console=` is listed last receives `[  OK  ]` systemd service status lines—swap to `console=ttyS0,115200n8 console=tty0` if you prefer `[  OK  ]` lines on the physical monitor.)*
-3. Regenerate GRUB config:
+   *(Note: Never omit `console=tty0` from `GRUB_CMDLINE_LINUX`, or the physical monitor will stop receiving kernel/LUKS prompts. With both listed, `/sys/class/tty/console/active` contains `tty0 ttyS0`, and `systemd-tty-ask-password-agent --watch --console` prompts and reads input on **both** the physical monitor and iLO `vsp` simultaneously. Whichever `console=` is listed last receives `[  OK  ]` systemd service status lines—swap to `console=ttyS0,115200n8 console=tty0` if you prefer `[  OK  ]` lines on the physical monitor.)*
+3. Regenerate GRUB config and enable post-boot serial `login:` on `ttyS0`:
    ```bash
    sudo update-grub
+   sudo systemctl enable --now serial-getty@ttyS0.service
    ```
 
 ---

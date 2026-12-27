@@ -133,6 +133,9 @@ public class MainWindowController extends BaseController implements Initializabl
 
     // Sidebar summary cards & quick tools
     @FXML private Label keyringStatusLabel;
+    @FXML private Button quickTipsButton;
+    @FXML private Label frontNasSshTipLabel;
+    @FXML private Label frontIloSshTipLabel;
     @FXML private Label summaryUrlLabel;
     @FXML private Label summaryUserLabel;
     @FXML private Label summarySshTargetLabel;
@@ -345,6 +348,10 @@ public class MainWindowController extends BaseController implements Initializabl
         String nasUser = currentCredentials.effectiveNasUsername(currentConfig);
 
         String displayUrl = target.isEmpty() ? "Not configured" : target.redfishBaseUrl();
+        String iloSshHost = target.isEmpty() ? "ilo.localdomain" : target.sshHost();
+        String tipNasHost = nasHost.isBlank() ? "nas.localdomain" : nasHost;
+        frontNasSshTipLabel.setText("Host: ssh " + nasUser + "@" + tipNasHost);
+        frontIloSshTipLabel.setText("iLO:  ssh " + (user.isBlank() ? "Administrator" : user) + "@" + iloSshHost);
         summaryUrlLabel.setText(displayUrl);
         summaryUserLabel.setText(user.isBlank() ? "—" : user);
         summarySshTargetLabel.setText(target.isEmpty() ? "—" : target.sshHost() + ":" + currentConfig.sshPort());
@@ -1347,6 +1354,11 @@ public class MainWindowController extends BaseController implements Initializabl
     @FXML
     void openVaultInspectorAction(ActionEvent event) {
         getViewFactory().showSecretsWindow(1, currentConfig, currentCredentials, this::onSecretsWindowApplied);
+    }
+
+    @FXML
+    void openQuickTipsAction(ActionEvent event) {
+        getViewFactory().showQuickTipsWindow(currentConfig, currentCredentials);
     }
 
     @FXML

@@ -26,6 +26,7 @@ public class ViewFactory {
 
     private Stage secretsStage;
     private SecretsWindowController secretsController;
+    private final QuickTipsWindow quickTipsWindow = new QuickTipsWindow();
 
     public ViewFactory(NasManagerService nasManagerService, Stage primaryStage) {
         this.nasManagerService = nasManagerService;
@@ -91,6 +92,10 @@ public class ViewFactory {
         dialogStage.show();
     }
 
+    public void showQuickTipsWindow(NasConfig currentConfig, NasCredentials currentCredentials) {
+        quickTipsWindow.show(primaryStage, currentConfig, currentCredentials);
+    }
+
     private void initializePrimaryStage(BaseController controller, String title) {
         Parent root = loadRoot(controller);
         Scene scene = createStyledScene(root, 1280, 840);
@@ -100,6 +105,7 @@ public class ViewFactory {
         primaryStage.setMinHeight(660);
         primaryStage.setScene(scene);
         primaryStage.setOnCloseRequest(event -> {
+            quickTipsWindow.closeIfOpen();
             if (secretsStage != null) {
                 secretsStage.close();
             }
