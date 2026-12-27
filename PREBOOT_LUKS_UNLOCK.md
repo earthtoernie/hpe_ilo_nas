@@ -62,12 +62,14 @@ To make `systemd-cryptsetup` display the LUKS prompt and accept the passphrase o
    ```bash
    sudo nano /etc/default/grub
    ```
-2. Ensure `GRUB_CMDLINE_LINUX` lists **both** `tty0` and `ttyS0,115200n8` (and remove `splash` if you want clean text prompts):
+2. Ensure `/etc/default/grub` configures **both** the physical display (`console` / `tty0`) and serial port (`serial` / `ttyS0,115200n8`) so both work simultaneously across GRUB and Linux:
    ```ini
    GRUB_CMDLINE_LINUX_DEFAULT=""
    GRUB_CMDLINE_LINUX="console=tty0 console=ttyS0,115200n8"
+   GRUB_TERMINAL="console serial"
+   GRUB_SERIAL_COMMAND="serial --speed=115200 --unit=0 --word=8 --parity=no --stop=1"
    ```
-   *(Note: In Linux kernel documentation, when multiple `console=` arguments are given, `/dev/console` points to the **last** one (`ttyS0`), while `systemd-tty-ask-password-agent --watch --console` automatically queries **every** console registered in `/proc/consoles`—so **both** the physical monitor and iLO `vsp` receive the prompt and either one can unlock the disk!)*
+   *(Note: Never omit `console` from `GRUB_TERMINAL` or `console=tty0` from `GRUB_CMDLINE_LINUX`, or the physical monitor will stop updating. With both listed, `/sys/class/tty/console/active` contains `tty0 ttyS0`, and `systemd-tty-ask-password-agent --watch --console` prompts and reads input on **both** the physical monitor and iLO `vsp` simultaneously. Whichever `console=` is listed last receives `[  OK  ]` systemd service status lines—swap to `console=ttyS0,115200n8 console=tty0` if you prefer `[  OK  ]` lines on the physical monitor.)*
 3. Regenerate GRUB config:
    ```bash
    sudo update-grub

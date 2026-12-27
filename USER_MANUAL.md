@@ -46,50 +46,65 @@ Instead of driving everything blindly through SSH `expect` scripts, the app pair
 
 ## 2. One-Time Manual Setup Steps (and How to Verify Each)
 
-### Step A — Enable Linux Kernel Serial Console (`ttyS0`) on the NAS OS
+### Step A — Enable Simultaneous Display (`tty0`) + Serial (`ttyS0`) in GRUB on the NAS Host
 
-> **Why this is required:** HPE BIOS redirects `COM1` (`vsp`) automatically during BIOS POST and UEFI GRUB, **but UEFI serial redirection stops as soon as Linux boots (`ExitBootServices()`)**. On modern Ubuntu (`GRUB 2.14` + `dracut` + `systemd-cryptsetup`), Linux will only show and accept the pre-boot LUKS passphrase over iLO `vsp` (`COM1`) if `console=ttyS0,115200n8` is present on the kernel command line.
+> **Yes — this one-time manual step must be run on the booted NAS Linux host** (not on your desktop workstation).
+>
+> **Why this is required:** HPE BIOS redirects `COM1` (`vsp`) automatically during BIOS POST and UEFI GRUB, **but UEFI serial redirection stops as soon as Linux boots (`ExitBootServices()`)**. Adding **both** `tty0` (physical monitor) and `ttyS0,115200n8` (iLO VSP `COM1`) to GRUB ensures **both the physical display and iLO serial port work at the same time** across GRUB, the pre-boot LUKS prompt, and post-boot `login:`.
 
-#### Manual Procedure (run once on the NAS OS)
+#### Manual Procedure (run once on the NAS Linux host)
 
-1. Unlock the current pre-boot LUKS screen once using a physical keyboard attached to the server (or HPE iLO 5's HTML5 Integrated Remote Console at `https://<ilo-host>/irc.html`) and log into Ubuntu.
-2. Open `/etc/default/grub` in an editor:
+1. Unlock the current pre-boot LUKS screen once using a physical keyboard attached to the NAS (or HPE iLO 5's HTML5 Integrated Remote Console at `https://<ilo-host>/irc.html`) and log into Ubuntu on the NAS.
+2. Back up `/etc/default/grub` and open it in an editor:
    ```bash
+   sudo cp /etc/default/grub /etc/default/grub.bak
    sudo nano /etc/default/grub
    ```
-3. Set `GRUB_CMDLINE_LINUX_DEFAULT` and `GRUB_CMDLINE_LINUX` so **both** the physical monitor (`tty0`) and iLO Virtual Serial Port (`ttyS0` at `115200 8N1`) are registered as kernel consoles:
+3. Configure `/etc/default/grub` for **dual display + serial** (never set `serial` without `console`/`tty0`, or the physical display would go quiet):
    ```ini
+   # 1. Remove 'quiet splash' so Plymouth graphical splash does not block systemd's multi-console LUKS prompt
    GRUB_CMDLINE_LINUX_DEFAULT=""
+
+   # 2. Register BOTH physical monitor (tty0) and iLO VSP (ttyS0 @ 115200 8N1) as active kernel consoles
    GRUB_CMDLINE_LINUX="console=tty0 console=ttyS0,115200n8"
+
+   # 3. Show the GRUB boot menu on BOTH the physical display ('console') and serial port ('serial')
+   GRUB_TERMINAL="console serial"
+   GRUB_SERIAL_COMMAND="serial --speed=115200 --unit=0 --word=8 --parity=no --stop=1"
    ```
-   *(Listing both `console=tty0` and `console=ttyS0,115200n8` causes `systemd-tty-ask-password-agent` to prompt on **both** the physical monitor and iLO `vsp` simultaneously—you can unlock from either one.)*
-4. Rebuild the GRUB configuration:
+   > **How dual `console=` ordering works in Linux:**
+   > - Kernel messages and **`systemd-tty-ask-password-agent` (your pre-boot LUKS prompt)** attach to **every** console listed in `/sys/class/tty/console/active`—so **both** the physical monitor (`tty0`) and iLO `vsp` (`ttyS0`) display `Please enter passphrase for disk ...` and accept your passphrase simultaneously.
+   > - Whichever `console=` is listed **last** becomes `/dev/console` (where `systemd` prints `[  OK  ] Started ...` service lines):
+   >   - `console=tty0 console=ttyS0,115200n8` *(recommended above)* streams `[  OK  ]` service lines to **iLO VSP** while still showing kernel messages, the LUKS prompt, and `tty1` login on the physical monitor.
+   >   - Swap to `console=ttyS0,115200n8 console=tty0` if you prefer `[  OK  ]` service lines on the **physical monitor** (iLO VSP will still receive kernel messages, the LUKS prompt, and the `ttyS0` `login:` prompt).
+4. Rebuild the GRUB configuration on the NAS:
    ```bash
    sudo update-grub
    ```
-5. *(Recommended)* Ensure systemd's serial `login:` prompt (`agetty`) is enabled on `ttyS0` so `vsp` also prints `<hostname> login:` as soon as boot finishes:
+5. Enable systemd's serial `login:` prompt (`agetty`) on `ttyS0` (alongside Ubuntu's default `getty@tty1` on the physical monitor) so **both** display and serial present `login:` once booted:
    ```bash
    sudo systemctl enable --now serial-getty@ttyS0.service
    ```
 
-#### How to Verify Step A
+#### How to Verify Step A on the NAS Host
 
-1. **Before rebooting**, confirm `ttyS0,115200n8` was written into `/boot/grub/grub.cfg`:
+1. **Before rebooting**, confirm both `console=tty0` and `console=ttyS0,115200n8` were written into `/boot/grub/grub.cfg`:
    ```bash
-   sudo grep -E '^\s*linux\s+' /boot/grub/grub.cfg | head -n 2
+   sudo grep -E '^\s*(terminal_(input|output)|linux\s+)' /boot/grub/grub.cfg | head -n 6
    ```
-   *Expected:* Every `linux` line ends with `console=tty0 console=ttyS0,115200n8`.
+   *Expected:* `terminal_input console serial`, `terminal_output console serial`, and `linux ... console=tty0 console=ttyS0,115200n8`.
 
-2. **After rebooting**, verify the running kernel and active console devices:
+2. **After rebooting**, confirm Linux activated **both** consoles simultaneously:
    ```bash
    cat /proc/cmdline
+   cat /sys/class/tty/console/active
    cat /proc/consoles
+   systemctl is-active getty@tty1.service serial-getty@ttyS0.service
    ```
-   *Expected `/proc/consoles` output:* Both `tty0` and `ttyS0` appear:
-   ```text
-   tty0                 -WU (EC p  )    4:7
-   ttyS0                -W- (E  p a)    4:64
-   ```
+   *Expected:*
+   - `/sys/class/tty/console/active` outputs: `tty0 ttyS0`
+   - `/proc/consoles` lists **both** `tty0` and `ttyS0`
+   - Both `getty@tty1.service` (physical display) and `serial-getty@ttyS0.service` (iLO VSP) report `active`
 
 ---
 
@@ -267,7 +282,7 @@ After adding `console=tty0 console=ttyS0,115200n8` to `/etc/default/grub` and ru
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| Physical monitor shows `Please enter passphrase for disk ...`, but VSP prints 0 bytes after GRUB and ignores `Unlock Boot LUKS` | Linux kernel lacks `console=ttyS0,115200n8`, so `systemd-tty-ask-password-agent` only attached to `/dev/tty0` (VGA) | Complete **[Step A](#step-a--enable-linux-kernel-serial-console-ttys0-on-the-nas-os)** once (`/etc/default/grub` + `sudo update-grub`). |
+| Physical monitor shows `Please enter passphrase for disk ...`, but VSP prints 0 bytes after GRUB and ignores `Unlock Boot LUKS` | Linux kernel lacks `console=ttyS0,115200n8`, so `systemd-tty-ask-password-agent` only attached to `/dev/tty0` (VGA) | Complete **[Step A](#step-a--enable-simultaneous-display-tty0--serial-ttys0-in-grub-on-the-nas-host)** once (`/etc/default/grub` + `sudo update-grub`). |
 | `Virtual Serial Port is currently in use by another session` | A previous SSH session did not detach VSP cleanly | Handled automatically (`VspAutomation` runs `stop /system1/oemHPE_vsp1` and retries `vsp`). Manually: SSH to iLO and run `stop /system1/oemHPE_vsp1`. |
 | `Test iLO SSH` says `Auth fail for methods 'password,publickey'` | Selected SSH key is not uploaded to iLO 5 (or is `ed25519` instead of 2048-bit `ssh-rsa`) | Either upload a 2048-bit RSA `.pub` key to iLO 5 (**[Step B](#step-b--special-hpe-ilo-5--bios-configurations-for-virtual-serial-port--vsp-buffer)**) or switch Section 2 to **`SSH Password`**. |
 | Server sitting at `grub>` prompt | Raw `ESC` reached UEFI GRUB during boot | Type `normal` in the VSP console *Send* bar and press Enter, then press Enter again to boot Ubuntu. |
