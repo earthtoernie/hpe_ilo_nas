@@ -19,10 +19,13 @@ hpe_ilo_nas/
 ├── nasGui/                  # JavaFX 25 UI module (FXML, CSS, ViewFactory, MainWindowController)
 ├── application/             # Runnable application launcher (MainNasGui)
 ├── archive/                 # Original bash/expect scripts
-└── GRADLE_UPGRADE.md        # Guide explaining the buildSrc -> Gradle 9 build-logic migration & why
+├── GRADLE_UPGRADE.md        # Guide explaining the buildSrc -> Gradle 9 build-logic migration & why
+└── KEYRING_GUIDE.md         # Tutorial for libsecret, secret-tool CLI, Seahorse GUI, and Java FFM keyring integration
 ```
 
-> **Gradle Build Modernization Note:** This repository was first committed with a traditional `buildSrc/` setup (matching `archive/usb_exemplary`) and then upgraded in the next commit to modern Gradle 9 (`build-logic/`, `libs.versions.toml`, centralized repositories, type-safe project accessors, and Configuration Cache). See **[GRADLE_UPGRADE.md](GRADLE_UPGRADE.md)** for a side-by-side comparison and rationale.
+> **Documentation Guides:**
+> - **[GRADLE_UPGRADE.md](GRADLE_UPGRADE.md)** — How and why this repo migrated from `buildSrc/` (`ff5a4a2`) to modern Gradle 9 (`build-logic/`, `libs.versions.toml`, Configuration Cache).
+> - **[KEYRING_GUIDE.md](KEYRING_GUIDE.md)** — Hands-on tutorial for `libsecret`, `secret-tool` (CLI), *Passwords and Keys* (GUI), and how Java 25 binds `libsecret` directly.
 
 ## Running the App
 
