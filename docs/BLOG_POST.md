@@ -1,264 +1,202 @@
-# Skip the Commercial NAS Box: Unlocking an Encrypted Ubuntu + Samba NAS on an HPE ProLiant Server with iLO 5
+# Unlocking My HPE + SMB NAS Without a Commercial NAS Box
 
-*How I built a Java 25 + JavaFX desktop mission-control app to power on, unlock full-disk LUKS encryption over out-of-band HPE iLO 5 serial, decrypt secondary 4 TB storage arrays, and mount rootless SMB 3.1.1 shares—with zero proprietary NAS OS, zero cloud accounts, and zero plaintext passwords.*
+![HPE iLO NAS Manager waiting at the boot drive password prompt](screenshots/17-preboot-luks-prompt-yellow.png)
 
-![HPE iLO NAS Manager — Pre-Boot OS LUKS Prompt Ready Over iLO 5 VSP](screenshots/17-preboot-luks-prompt-yellow.png)
+Looking at the screenshots, this app probably looks pretty complicated. There are serial consoles, sensor tables, keyring tabs, and script lists.
 
----
+You don't actually need a program like this to run the server. You can always log into HPE iLO yourself to type the boot password, then SSH into Linux and run a couple of scripts to unlock your drives and mount your shares. I did it that way with scripts at first.
 
-## Why No Commercial NAS?
+I put this app together because in normal use it only takes a few seconds. You don't have to remember commands or open extra terminals. You just click the big traffic-light buttons across the top as they turn yellow and green, or hit the **Auto Start & Unlock** button and let it handle the whole boot on its own.
 
-If you want fast, private, encrypted network storage at home, the default advice is usually to drop \$600–\$1,200 on a commercial NAS appliance—or dedicate a box to a heavyweight NAS distro with its own web control plane, plugin ecosystem, and abstractions layered on top of Linux.
-
-Sometimes you don't want any of that. You don't want vendor drive lock-in, opaque proprietary firmware, background telemetry, or a black-box OS standing between you and your files. All you really want is:
-
-- **Real enterprise-grade compact hardware**: an **HPE ProLiant MicroServer Gen10 Plus** with **HPE iLO 5** out-of-band management.
-- **Plain, boring, rock-solid Ubuntu Server LTS** with **LUKS full-disk encryption** on every single SSD (boot drive + 4 TB data drive + 4 TB mirror backup drive).
-- **Plain Samba (`smbd` / SMB 3.1.1)** serving fast, standard file shares to Ubuntu and Windows workstations.
-
-That setup is dead simple, completely transparent, and infinitely maintainable. **Except for one classic headless-server catch:**
-
-> When your OS boot drive is encrypted with LUKS (`dm_crypt-0`), the server halts during pre-boot `dracut` / `initramfs` asking for a passphrase—*before* Linux mounts `/`, *before* networking finishes, and *long before* `sshd` or Samba ever start.
-
-Nobody wants to keep a monitor and keyboard plugged into a server in the closet, or click through a slow browser KVM console every time they want to power on their NAS. And brittle `expect` shell scripts fall apart the moment BIOS POST takes ten seconds longer or an old serial lock is left open.
-
-So I designed **HPE iLO NAS Manager**—a modular **Java 25 + JavaFX 25** desktop app (built and run with **Gradle 9**) that turns cold-booting, unlocking, administering, backing up, and locking down an encrypted DIY HPE ProLiant + Samba NAS into a clean, observable, click-through pipeline.
+Eventually I'd like to put the main controls into a system tray icon so I can start, unlock, or shut down the NAS straight from the desktop bar. I'm also going to write up the exact server build and keep customizing the app. Down the road I might try RAID, storage pools, or ZFS, though for now the storage setup is just one main encrypted drive and a second drive mirrored as a backup with `rsync`.
 
 ---
 
-## The Core Idea: A 4-Stage Pipeline + Two-Layer Encryption
+## Why Just SMB and an HPE Server with iLO?
 
-Instead of pretending your NAS is a single black box, the app mirrors how a real encrypted Linux server actually boots and operates—left to right across a live **4-step sequential status bar**:
+When most people set up a home NAS, they buy a commercial NAS box like a Synology or QNAP, or install a dedicated NAS OS with its own web UI.
 
-```text
-┌─────────────────────┐   ┌─────────────────────┐   ┌──────────────────────────┐   ┌──────────────────────────┐
-│ 1 · ILO / REDFISH   │──▶│ 2 · HARDWARE POWER  │──▶│ 3 · INITIAL OS LUKS      │──▶│ 4 · NAS OS SSH (ADMIN)   │
-│ Out-of-band HTTPS   │   │ Redfish Power/POST  │   │ Out-of-band iLO SSH VSP  │   │ In-band Linux OS sshd    │
-│ Health · Fans · W   │   │ Cold Boot · BIOS    │   │ Unlocks OS SSD (dm_crypt)│   │ Admin · 4TB LUKS · SMB   │
-└─────────────────────┘   └─────────────────────┘   └──────────────────────────┘   └──────────────────────────┘
-```
+I didn't really want a commercial NAS box or extra layers sitting between me and Linux. All I wanted was:
 
-1. **Stage 1 — HPE iLO 5 Redfish (`HTTPS + JSON`)**: Talks out-of-band to the BMC over ephemeral `X-Auth-Token` sessions for health rollup, temperatures, fan speeds, BIOS/POST state, and clean ACPI power actions—without ever touching or locking the single-session serial console.
-2. **Stage 2 — Hardware Power & BIOS POST**: Powers on the ProLiant via Redfish `ComputerSystem.Reset`, tracks `Oem.Hpe.PostState` (`InPost` → `FinishedPost`), and automatically attaches to the iLO Virtual Serial Port (`COM1`).
-3. **Stage 3 — Pre-Boot OS Boot LUKS (`dm_crypt-0` via iLO SSH `vsp`)**: Unlocks **only the primary OS boot SSD** over out-of-band SSH `vsp` (`ttyS0`), waits until Ubuntu truly clears its early-boot `/run/nologin` window and prints `nas login:`, and detaches atomically with `ESC (`. When unlocked, its button flips into the clean contra-action: **`Shutdown System`**.
-4. **Stage 4 — Post-Boot NAS OS SSH + Script Runner (`administrator@nas.localdomain`)**: Connects directly to the booted Ubuntu host to administer Samba, unlock the **secondary 4 TB LUKS data & backup SSDs**, run `rsync` mirrors, and mount **SMB 3.1.1** shares rootlessly on your Ubuntu desktop (`~/nas/stuff`).
+- An HPE server with iLO (an **HPE ProLiant MicroServer Gen10 Plus** with **iLO 5**)
+- Plain Ubuntu Server with LUKS disk encryption on all the drives
+- Standard SMB (Samba) file shares
+
+The one catch with encrypting the boot drive on a headless server is turning it on. Right after BIOS finishes, Linux stops and asks for the disk passphrase before the OS boots, which means SSH and Samba aren't running yet.
+
+Since HPE servers have iLO built onto the motherboard (staying reachable on the network even when the server is turned off), the app connects to iLO to check power, turn the server on, watch the serial console during boot, and send the unlock passphrase when prompted.
 
 ---
 
-## Feature Walkthrough (Live on Real HPE ProLiant Hardware)
+## The Traffic-Light Buttons Across the Top
 
-Every screenshot below was captured live while running `./gradlew :application:run` against an **HPE ProLiant MicroServer Gen10 Plus** (`iLO 5 v3.23`, `BIOS U48 v3.78`), **Ubuntu Server LTS**, **3 encrypted Samsung 870 EVO SSDs**, **Samba SMB 3.1.1**, and an **Ubuntu Desktop workstation**.
+The four cards across the top of the window act like traffic lights so you can see where the server is in the boot process at a glance:
 
----
+- **Gray**: off or waiting for an earlier step
+- **Blue**: busy (powering on, watching the console, or connecting)
+- **Yellow**: ready for you to click
+- **Green**: online and done (the button switches to the opposite action, like *Shutdown System* or *Disconnect*)
+- **Red**: error or unreachable
 
-### 1. Mission Control Dashboard & Pipeline State Machine
+![Main window with Steps 1 to 3 green and Step 4 yellow](screenshots/01-main-pipeline-online.png)
 
-Opening the app immediately loads saved credentials from Ubuntu's encrypted **GNOME Keyring**, probes HPE iLO 5 over Redfish, and lights up all four pipeline cards using a clear color vocabulary (**Gray** = offline, **Blue** = running, **Amber/Yellow** = action ready, **Green** = online/unlocked, **Red** = error or destructive contra-action):
+From left to right:
+1. **iLO / Redfish** checks that the HPE iLO management port is online.
+2. **Hardware Power** powers the server on (or lets you force power off if needed).
+3. **Initial OS LUKS (iLO VSP)** unlocks the Ubuntu boot drive over iLO's virtual serial port so Linux can finish booting. Once the server is up, this button becomes **Shutdown System** for a clean shutdown.
+4. **NAS OS SSH (Admin)** logs into the booted Ubuntu system in the built-in SSH tab.
 
-![Main Pipeline Dashboard — Online & Ready for SSH](screenshots/01-main-pipeline-online.png)
-
-Notice how much useful operational context lives in the left sidebar without cluttering the screen:
-- **Live Vault Badge**: Confirms `Vault: Ubuntu GNOME Keyring (libsecret)` is active.
-- **Quick CLI & REST Box**: Shows your exact `ssh administrator@nas.localdomain` and `ssh Administrator@ilo.localdomain` commands right up front.
-- **Configured Targets & Auth Readiness**: At-a-glance green pills confirming every stage's credentials are ready before you touch power controls.
-- **Tucked-Away Emergency Overrides**: Hard hardware resets (`Force Restart Server`, `Force Power Off`) stay collapsed inside *Emergency Hardware Controls* so you can't misclick them.
-
----
-
-### 2. Cold Boot to Unlocked OS: The Real Pre-Boot iLO VSP Lifecycle
-
-This is the heart of the project—taking an encrypted HPE server from completely powered off to a fully booted Ubuntu + Samba NAS without walking over to the hardware or touching a KVM.
-
-#### Starting Cold & Encrypted at Rest
-When you shut the server down (using Step 3's red **`Shutdown System`** contra-action, which fires a clean Redfish ACPI `GracefulShutdown`), Ubuntu cleanly unmounts filesystems, closes LUKS mappers, and powers off. Step 1 stays **Green (`ILO ONLINE`)**, while Step 2 drops to `POWERED OFF` and offers a crisp blue **`Power On`** button:
-
-![Server Powered Off & Encrypted at Rest](screenshots/15-server-powered-off.png)
-
-#### Step 2: Redfish Power On + Live HPE ProLiant BIOS POST over `vsp`
-Click **`Power On`** and two protocols work in tandem:
-- **Redfish HTTPS** turns the machine on and tracks `Oem.Hpe.PostState` (`InPost`).
-- **Pure-Java SSH (`JSch`)** logs into HPE iLO 5 (`</>hpiLO->`), reclaims any stale VSP session automatically (`stop /system1/oemHPE_vsp1`), issues `vsp`, and streams live `COM1` serial output directly into the **iLO VSP Console** tab—so you literally watch `HPE ProLiant System BIOS U48` run memory initialization in real time:
-
-![Live HPE ProLiant BIOS POST Streaming Over iLO 5 VSP](screenshots/16-bios-post-vsp-live.png)
-
-#### Step 3: Catching the Pre-Boot LUKS Prompt (Amber Ready State!)
-Here is a subtle Linux + HPE UEFI detail this app solves cleanly: HPE's UEFI firmware mirrors BIOS POST and GRUB to `COM1` (`vsp`) automatically, **but drops serial redirection the instant Linux calls `ExitBootServices()`**. Configuring `/etc/default/grub` with `GRUB_CMDLINE_LINUX="console=tty0 console=ttyS0,115200n8"` (while deliberately leaving `#GRUB_TERMINAL=console` commented out to prevent UEFI `ConSplitter` double-echo!) keeps **both** the physical monitor and iLO `vsp` live seamlessly into `dracut`.
-
-The exact moment `systemd-cryptsetup` prints `Please enter passphrase for disk Samsung_SSD_870 (dm_crypt-0):`, Step 3 lights up **Amber (`PROMPTED: OS LUKS`)** and enables **`Unlock Boot LUKS`**:
-
-![Step 3 Highlighted Amber — Pre-Boot OS LUKS Prompt Detected Over iLO VSP](screenshots/17-preboot-luks-prompt-yellow.png)
-
-*(What if you open the app late after the prompt already scrolled past? `VspAutomation` sends a non-submitting `TAB` (`0x09`) probe first—triggering `systemd-ask-password`'s `(no echo)` / `BEL` response without burning one of `cryptsetup`'s retry attempts!)*
-
-#### Unlocking, Waiting Out `/run/nologin`, and Atomic `ESC (` Detach
-Clicking **`Unlock Boot LUKS`** sends `Ctrl+U` + your Keyring passphrase straight into the active `vsp` stream (completely redacted from logs and screen). Even better, it handles a classic Ubuntu Server quirk on 4-NIC ProLiant boxes: `ssh.socket` opens TCP port 22 early while `systemd-networkd-wait-online.service` holds `/run/nologin` for unplugged NICs. Rather than detaching too early, the app waits until **`nas login:`** appears on `ttyS0` (or verified SSH authentication actually succeeds), then sends **`ESC (` atomically in a single packet** so raw `ESC` never leaks into GRUB or the host.
-
-Step 3 turns **Green (`OS BOOT UNLOCKED`)**, and Step 4 lights up **Amber (`OS BOOTED · SSH READY`)**:
-
-![OS Boot Drive Unlocked — VSP Detached Atomically, Step 4 SSH Ready](screenshots/18-luks-unlocked-vsp-complete.png)
-
-*(Prefer zero-touch startup? The left sidebar also includes **`Auto Start & Unlock (1-Click)`** to run Steps 2 and 3 unattended from cold power-off straight to `nas login:`.)*
+If you don't feel like clicking through the boot steps manually, **Auto Start & Unlock (1-Click)** in the left sidebar runs power-on and boot unlock automatically.
 
 ---
 
-### 3. Step 4: Built-In Post-Boot NAS OS SSH Terminal
+## A Full Cold Boot & Unlock
 
-Click **`SSH Login`** on Step 4 and the app opens an interactive SSH shell right inside the **NAS OS SSH Terminal** tab as `administrator@nas.localdomain`—complete with Up/Down command history, `Ctrl+C`, automatic `/run/nologin` boot-retry, and a **`Mask Input`** toggle so `sudo` passwords or manual passphrases never appear on screen or in history.
+Booting real server hardware takes a couple of minutes because of HPE BIOS checks and Ubuntu startup, so here is what the whole process looks like from powered off to mounted.
 
-Below, you can see the entire "no commercial NAS" stack verified right in the terminal: plain Linux (`tty0 ttyS0` dual consoles active), three encrypted Samsung SSDs (`dm_crypt-0` for `/`, `nasdrive` 3.6 TB unlocked at `/mnt/nasdrive`, `sdb` 3.6 TB backup disk still locked cold), and standard `smbd` serving `[stuff]`:
+### 1. Server Powered Off
+When the NAS is shut down, all of the drives are unmounted and locked. Step 1 is still green because iLO stays on in standby, and Step 2 has a blue **Power On** button ready to go:
 
-![Built-In Interactive NAS OS SSH Terminal Showing Plain Ubuntu + LUKS + Samba](screenshots/04-nas-ssh-terminal.png)
+![Server powered off with iLO online](screenshots/15-server-powered-off.png)
 
----
+### 2. Powering On & Watching BIOS Over iLO
+After clicking **Power On**, the app turns the machine on through iLO and attaches to iLO's virtual serial port (`vsp`). You can watch the HPE BIOS memory check and startup messages stream live inside the console tab instead of opening a separate web console:
 
-### 4. Real-Time HPE iLO 5 Hardware Telemetry & System Inventory
+![HPE ProLiant BIOS output streaming in the VSP console tab](screenshots/16-bios-post-vsp-live.png)
 
-Because Stage 1 talks native **HPE iLO 5 Redfish**, you get live out-of-band server health monitoring without installing a single monitoring agent on Ubuntu:
+### 3. Boot Password Prompt (Step 3 Turns Yellow)
+Once BIOS hands off to Linux, Ubuntu asks for the boot drive password (`Please enter passphrase for disk Samsung_SSD_870...`). As soon as the app sees that prompt on the serial port, Step 3 lights up yellow and enables **Unlock Boot LUKS**:
 
-- **Sensors & Telemetry**: Live inlet ambient, CPU, DIMM, chipset, VRM, BMC, PCI zone, and LOM temperatures (`°C`), system fan speeds (`%`), and PSU readings—with optional **Auto (15s)** refresh in the top-right bar.
+![Step 3 yellow when Ubuntu prompts for the boot LUKS passphrase](screenshots/17-preboot-luks-prompt-yellow.png)
 
-![Live Redfish Sensors & Telemetry — Temperatures, Fan Speed, Power](screenshots/02-sensors-telemetry.png)
+### 4. Boot Finished & Ready for SSH
+Clicking **Unlock Boot LUKS** sends the saved passphrase from the Ubuntu Keyring (without printing it to the screen or logs), waits until Ubuntu finishes booting to `nas login:`, and detaches from the serial port. Step 3 turns green and Step 4 turns yellow:
 
-- **System Details**: Server model (`HPE ProLiant MicroServer Gen10 Plus`), iLO 5 firmware, System ROM / BIOS version, hardware serial, Keyring backend, and non-secret preferences path.
-
-![Hardware & Firmware System Details via Redfish](screenshots/03-system-details.png)
-
----
-
-### 5. Zero Plaintext Passwords: Native Ubuntu GNOME Keyring via Java 25 FFM
-
-A NAS control app handles sensitive keys: iLO Redfish credentials, SSH keys, your pre-boot OS LUKS passphrase, and your NAS administrator password. Storing them in plaintext `.env` or `.properties` files defeats the whole point of encrypting your disks.
-
-Instead of pulling in external native JNI/JNA wrapper libraries or spawning `secret-tool` subprocesses, **`iloCore` uses Java 25's built-in Foreign Function & Memory (FFM) API (`java.lang.foreign`)** to call Ubuntu's pre-installed **`libsecret-1.so.0`** directly—storing all 10 credential slots encrypted inside your OS `Login` keyring (unlocked automatically when you log into Ubuntu!).
-
-#### 4-Stage Connection & Secrets Manager (`Ctrl+K`)
-Each card maps 1-to-1 to a pipeline stage and includes live **`Probe URL`**, **`Test Redfish Login`**, **`Test iLO SSH`**, and **`Test NAS OS SSH`** verification buttons:
-
-![Connection & Secrets Manager — Sections 1 & 2 (iLO Redfish & SSH VSP)](screenshots/05-secrets-ilo-and-vsp.png)
-
-Scrolling down reveals Section 3 (**Pre-Boot OS LUKS** + customizable VSP prompt patterns) and Section 4 (**Post-Boot NAS OS SSH**, with support for password, `ssh-agent`, key file, or in-keyring PEM keys):
-
-![Connection & Secrets Manager — Sections 3 & 4 (Pre-Boot LUKS & Post-Boot NAS SSH)](screenshots/06-secrets-luks-and-nas-ssh.png)
-
-#### Live Keyring Storage Inspector
-Want to audit exactly what is persisted in your encrypted OS vault vs. kept in memory? Switch to the **Keyring Storage Inspector** tab to inspect all 10 slots, see masked length previews, or wipe individual entries (or the entire vault) in one click:
-
-![Keyring Storage Inspector — Auditing All 10 Encrypted GNOME Keyring Slots](screenshots/07-keyring-storage-inspector.png)
+![Boot drive unlocked and Ubuntu ready at the login prompt](screenshots/18-luks-unlocked-vsp-complete.png)
 
 ---
 
-### 6. Modular Script Runner: 4 TB LUKS Data Drives, `rsync` Mirrors & Rootless Desktop SMB
+## Built-In SSH Terminal & Current Disk Setup
 
-Once Ubuntu is booted, your **OS SSD** is unlocked—but your **4 TB primary data SSD (`nasdrive`)** and **4 TB backup SSD (`backupdrive`)** stay safely LUKS-locked until you actually need them.
+Clicking **SSH Login** on Step 4 opens a shell on `nas.localdomain` right inside the second tab. It supports command history with the Up/Down keys, `Ctrl+C`, and a **Mask Input** toggle for typing `sudo` passwords without echoing them.
 
-Rather than hardcoding host-specific drive paths into the core iLO engine, the project keeps a completely separate **`scriptRunner`** module with its own **Script Runner (`Ctrl+R`)** window and three live status cards across the top:
-1. **`1 · NAS DATA DRIVE (hddsn1)`** — live mount & disk usage (`2.7T / 3.6T · 79%`)
-2. **`2 · NAS BACKUP DRIVE (hddsn2)`** — stays locked cold until you run a backup
-3. **`3 · THIS DESKTOP PC (SMB 3.1.1)`** — tracks live workstation mounts with a one-click **`Open ~/nas`** button
+In the terminal output below (`lsblk` and `testparm`), you can see the current storage layout on the server:
+- `sdc` (250 GB SSD): encrypted Ubuntu OS boot drive
+- `sda` (4 TB SSD): main encrypted data drive mounted at `/mnt/nasdrive` and shared over Samba
+- `sdb` (4 TB SSD): second encrypted 4 TB drive, kept locked until I run an `rsync` backup mirror from the main drive
 
-#### Remote NAS Scripts (Unlock, `rsync` Mirror, Lock)
-Double-click any script on the **Remote NAS Server (9)** tab to unlock one or both 4 TB LUKS drives, mirror shares (`stuff`, `ubuntu_stuff`, `windows_backup`) onto the backup SSD via `rsync`, or cleanly flush and `luksClose` them:
-
-![Script Runner — Remote NAS Server LUKS & Rsync Scripts](screenshots/09-script-runner-remote-nas.png)
-
-#### Rootless Ubuntu Desktop SMB 3.1.1 Mounts (No `sudo`, No `~/.smbcreds`!)
-Switch to the **This Desktop PC — SMB (6)** tab to mount any Samba share directly on your Ubuntu workstation using standard `gio mount` (`gvfs-smb` + `gvfs-fuse`). That means **zero `sudo` on your desktop**, **zero extra packages**, **zero plaintext `~/.smbcreds` files**, a clean POSIX symlink at `~/nas/stuff`, and automatic sidebar integration in Ubuntu Files (Nautilus):
-
-![Script Runner — Local Ubuntu Desktop Rootless SMB 3.1.1 Mounts](screenshots/10-script-runner-desktop-smb.png)
-
-#### Verified Execution & Color-Coded Toast Notifications
-Every script reports a structured post-condition status code (`10`–`14` for verified outcomes, `20`–`25` for actionable errors), updating the top status cards live and popping animated bottom-right **Toast Notifications**:
-
-- **Unlocking the 4 TB Primary LUKS SSD** (`10_isadmin_hddkey1_hddsn1__unlock-nasdrive.sh`) pipes `sudo` and the LUKS key from GNOME Keyring over non-echoed stdin (`setPty=false`), verifies `/dev/mapper/nasdrive` and `/mnt/nasdrive`, updates Card 1 to **`UNLOCKED · MOUNTED`**, and fires a **Green `UNLOCKED · CODE 10`** toast:
-
-![Unlocking 4 TB Primary LUKS Drive — Green CODE 10 Toast Notification](screenshots/19-nasdrive-unlocked-toast.png)
-
-- **Mounting `//nas.localdomain/stuff` on Your Ubuntu Desktop** (`60_local_smbuser__mount-smb-stuff.sh`) mounts via rootless SMB 3.1.1 in 0.2 seconds, symlinks `~/nas/stuff`, updates Card 3 to **`MOUNTED (1)`**, and fires a **Green `UNLOCKED · CODE 10`** toast:
-
-![Mounting SMB 3.1.1 Share Rootlessly on Desktop — Green CODE 10 Toast](screenshots/20-desktop-smb-mounted-toast.png)
-
-- **Locking Everything Back Down** reverses the flow cleanly—first unmounting `~/nas/stuff` on your desktop (**Amber `LOCKED · CODE 12`** toast, Card 3 → `NOT MOUNTED`), then closing idle SMB handles, unmounting `/mnt/nasdrive`, and running `cryptsetup luksClose` on the server (**Amber `LOCKED · CODE 12`** toast, Card 1 → `LOCKED`):
-
-![Unmounting Desktop SMB Share — Amber CODE 12 Toast](screenshots/13-desktop-smb-unmounted-toast.png)
-
-![Unmounting & LUKS-Locking 4 TB Primary NAS Drive — Amber CODE 12 Toast](screenshots/14-nasdrive-locked-toast.png)
+![SSH terminal tab showing lsblk drives and Samba share config](screenshots/04-nas-ssh-terminal.png)
 
 ---
 
-### 7. Self-Describing Script Filenames & Interactive "Describe" Decoder
+## Checking Temperatures, Fan Speed & Hardware Details
 
-One of my favorite design touches in the `scriptRunner` module: **there are no hidden per-script YAML/JSON manifest files**. Every managed script declares its exact privileges, target drives, LUKS keys, and safety guards right in its filename:
+Since Stage 1 talks to HPE iLO's Redfish API, you can also check server sensors and hardware info without logging into Linux:
 
-```text
-20_isadmin_hddkey1_hddsn1_hddsn2_hddkey2__unlock-all-drives.sh
-│  └──┬──┘ └──┬──┘ └──┬──┘ └──┬──┘ └──┬──┘  └────────┬────────┘
-│     │       │       │       │       │              └─ Action slug ("Unlock All Drives" -> UNLOCK)
-│     │       │       │       │       └──────────────── Pipe Drive 2 LUKS key on stdin (Keyring)
-│     │       │       │       └──────────────────────── Inject Drive 2 env vars (HDD_SN2 / NAS_BACKUP_*)
-│     │       │       └──────────────────────────────── Inject Drive 1 env vars (HDD_SN1 / NAS_DATA_*)
-│     │       └──────────────────────────────────────── Pipe Drive 1 LUKS key on stdin (Keyring)
-│     └──────────────────────────────────────────────── Elevate via sudo -S (administrator password on stdin line 1)
-└────────────────────────────────────────────────────── Menu sort order (20)
-```
+- **Sensors & Telemetry** shows temperatures around the board along with fan speed (`12%`) and power status:
 
-Click **`? Conventions & Describe`** anytime to view the full built-in token & exit-code reference:
+![Sensors and telemetry table from HPE iLO](screenshots/02-sensors-telemetry.png)
 
-![Script Conventions Reference — Capability Tokens & Confirmation Exit Codes](screenshots/11-script-conventions-reference.png)
+- **System Details** shows the server model, iLO version, BIOS version, and config path:
 
-Or switch to **Tab 2 (`Interactive Describe / Filename Decoder`)**, pick any script (or type a custom filename), and inspect the exact stdin secret pipeline, injected `drives.env` variables, and post-condition verification before running a single command:
-
-![Interactive Describe Decoder — Full Execution Plan & Clipboard Toast](screenshots/12-interactive-describe-decoder.png)
+![System details tab](screenshots/03-system-details.png)
 
 ---
 
-### 8. Transparent by Design: One-Click SSH, VSP & Redfish REST Cheat Sheet
+## Storing Passwords in Ubuntu's Keyring
 
-A good homelab GUI should never trap you inside the GUI. Press **`Ctrl+T`** (or click **`REST & Tips...`**) anytime to pull up a live cheat sheet populated with your exact configured hosts—ready to copy-paste straight into a terminal for `ssh`, HPE iLO 5 `vsp` (`vsp log`, `stop /system1/oemHPE_vsp1`), or raw Redfish `curl` + `jq` inspection:
+Rather than putting passwords or disk keys in a config file on disk, the app saves them in **Ubuntu's GNOME Keyring** (using Java 25's native `libsecret` support), which unlocks automatically when you log into your desktop.
 
-![Quick SSH, VSP & Redfish REST Tips Window](screenshots/08-quick-cli-rest-tips.png)
+**Connection & Secrets** (`Ctrl+K`) breaks the settings into four boxes matching the four steps at the top of the app, with test buttons on each one:
+
+![Connection and Secrets window showing iLO and VSP settings](screenshots/05-secrets-ilo-and-vsp.png)
+
+Scrolling down shows the boot drive passphrase and NAS SSH settings:
+
+![Connection and Secrets window showing boot LUKS and NAS SSH settings](screenshots/06-secrets-luks-and-nas-ssh.png)
+
+The second tab, **Keyring Storage Inspector**, shows exactly which items are stored in the keyring right now and lets you clear any of them:
+
+![Keyring Storage Inspector tab](screenshots/07-keyring-storage-inspector.png)
 
 ---
 
-## Under the Hood: Architecture & Running with Gradle 9
+## Unlocking the 4 TB Drives, Running `rsync` & Mounting SMB Shares
 
-The repository is structured as a clean, JPMS-modular **Java 25 + JavaFX 25** multi-module **Gradle 9** project using an included `build-logic/` convention-plugin build, a centralized `gradle/libs.versions.toml` Version Catalog, and Gradle Configuration Cache:
+After Ubuntu boots, the two 4 TB drives are still locked. Clicking **NAS Script Runner...** (`Ctrl+R`) opens a separate window that handles both server-side drive scripts and local desktop SMB mounts.
 
-```text
-hpe_ilo_nas/
-├── build-logic/     # Gradle 9 convention plugins (nas.java-common, nas.java-library, nas.javafx)
-├── iloCore/         # Pure backend: Redfish HTTPS, iLO SSH VSP automation, NAS SSH, Java 25 FFM libsecret
-├── scriptRunner/    # Pluggable host Script Runner SPI, filename-token parser/Describe engine, desktop SMB runner
-├── nasGui/          # JavaFX 25 desktop UI (4-stage pipeline, Secrets/Keyring inspector, Script Runner, Toasts)
-├── application/     # Runnable modular launcher (MainNasGui)
-├── internal/        # Server setup docs, Samba smb.conf, remote LUKS/rsync scripts & desktop SMB scripts
-└── docs/            # Deep-dive engineering guides & this visual blog showcase
-```
+The three cards at the top show the current state of:
+1. **NAS Data Drive** (whether `/mnt/nasdrive` is locked or mounted, plus disk space used)
+2. **NAS Backup Drive** (kept locked until needed for backups)
+3. **This Desktop PC (SMB 3.1.1)** (which shares are mounted locally under `~/nas`, with an **Open ~/nas** button)
 
-### Key Tech Stack Highlights
-- **Java 25 FFM API (`java.lang.foreign`)** → Direct native binding to `libsecret-1.so.0` (Ubuntu GNOME Keyring) with zero third-party keyring JARs.
-- **JDK `java.net.http.HttpClient` + Jackson** → Ephemeral `X-Auth-Token` HPE iLO 5 Redfish client (Systems, Thermal, Power, Reset).
-- **JSch (`com.github.mwiede:jsch`)** → Pure-Java SSH client supporting HPE iLO 5's `mpSSH` (`ssh-rsa` compatibility + password fallback), `ssh-agent` (`SSH_AUTH_SOCK`), in-keyring PEM keys, live VSP serial console automation, and post-boot interactive NAS SSH.
-- **JavaFX 25** → Dark-mode responsive desktop UI with non-blocking virtual-thread background workers (`Executors.newVirtualThreadPerTaskExecutor()`).
+### Server Scripts (Unlock, `rsync` Backup, Lock)
+On the **Remote NAS Server** tab, double-clicking a script unlocks the main drive, unlocks the backup drive, mirrors folders (`stuff`, `ubuntu_stuff`, `windows_backup`) from the main drive to the backup drive with `rsync`, or unmounts and locks the drives:
 
-### Running & Testing with Gradle
+![Script Runner showing remote NAS unlock, rsync, and lock scripts](screenshots/09-script-runner-remote-nas.png)
+
+### Desktop SMB Mounts
+On the **This Desktop PC — SMB** tab, double-clicking a share mounts it onto your Ubuntu desktop at `~/nas/<share>` (and in the Ubuntu Files sidebar) using `gio mount`, so you don't need `sudo` on your desktop or a `.smbcreds` file:
+
+![Script Runner showing local desktop SMB mount scripts](screenshots/10-script-runner-desktop-smb.png)
+
+### Toast Notifications on Unlock, Mount & Lock
+Each script checks that the mount or lock actually succeeded and shows a small popup toast in the bottom-right corner:
+
+- Unlocking the 4 TB primary drive updates Card 1 and shows a green **Unlocked** toast:
+
+![Unlocking the 4 TB primary NAS drive with green toast](screenshots/19-nasdrive-unlocked-toast.png)
+
+- Mounting the `stuff` SMB share locally takes a fraction of a second and shows `~/nas/stuff` is mounted:
+
+![Mounting the SMB share on the desktop with green toast](screenshots/20-desktop-smb-mounted-toast.png)
+
+- Unmounting the SMB share from the desktop and locking the 4 TB drive on the server show amber **Locked** toasts as each card flips back to locked:
+
+![Unmounting the desktop SMB share with amber toast](screenshots/13-desktop-smb-unmounted-toast.png)
+
+![Locking the 4 TB primary NAS drive with amber toast](screenshots/14-nasdrive-locked-toast.png)
+
+---
+
+## Script Filename Keywords & the "Describe" Tool
+
+To make it easy to add or tweak scripts later without editing JSON or YAML config files, the Script Runner reads keywords straight from each script's filename (for example, `isadmin` if it needs `sudo`, `hddkey1` if it needs Drive 1's LUKS key from the keyring, or `local` if it runs on the desktop PC).
+
+Clicking **? Conventions & Describe** opens a quick table explaining all of the filename keywords and return codes:
+
+![Script filename conventions and status codes window](screenshots/11-script-conventions-reference.png)
+
+And the **Interactive Describe / Filename Decoder** tab lets you pick a script (or type a filename) to see everything the runner will pass to it:
+
+![Interactive filename decoder tab](screenshots/12-interactive-describe-decoder.png)
+
+---
+
+## Quick CLI & REST Commands
+
+If you ever want to run the raw `ssh`, iLO `vsp`, or `curl` commands yourself in a normal terminal, clicking **REST & Tips...** (`Ctrl+T`) gives you copy buttons with your configured hostnames already filled in:
+
+![Quick SSH, VSP, and Redfish curl commands window](screenshots/08-quick-cli-rest-tips.png)
+
+---
+
+## Running It with Gradle
+
+The app is built with Java 25, JavaFX 25, and Gradle. To run it locally from the project root:
 
 ```bash
-# Clone & launch the desktop application
+# Run the app
 ./gradlew :application:run
 
-# Run the full build, FXML binding, VSP automation, script-parser & live GNOME Keyring test suite
+# Run the tests
 ./gradlew check test
 ```
 
----
-
-## Final Thoughts
-
-You don't need a proprietary NAS box to have a slick, effortless encrypted storage workflow. With an **HPE ProLiant server + iLO 5**, **stock Ubuntu Server**, **LUKS**, and **plain Samba (SMB 3.1.1)**, you keep 100% ownership of your hardware, filesystems, and encryption keys—while **HPE iLO NAS Manager** bridges the gap between cold, locked metal and a mounted `~/nas/stuff` folder on your desktop in just a few clicks.
-
-### Dive Deeper in the Repo
-- **[USER_MANUAL.md](../USER_MANUAL.md)** — Complete one-time GRUB (`console=tty0 console=ttyS0,115200n8`), HPE iLO 5 `vsp log`, and operator walkthrough.
-- **[PREBOOT_LUKS_UNLOCK.md](PREBOOT_LUKS_UNLOCK.md)** — Deep dive on UEFI `ExitBootServices()`, non-submitting `TAB` (`0x09`) probing, atomic `ESC (` detaching, and Ubuntu's `/run/nologin` window.
-- **[KEYRING_GUIDE.md](KEYRING_GUIDE.md)** — Hands-on tutorial for Ubuntu GNOME Keyring, `secret-tool`, Seahorse, and Java 25 FFM `libsecret` bindings.
-- **[SCRIPT_CONVENTIONS.md](SCRIPT_CONVENTIONS.md)** — Full filename token grammar, stdin secret protocol, and status codes.
-- **[DESKTOP_SMB_CLIENT.md](DESKTOP_SMB_CLIENT.md)** — Rootless Ubuntu `gio mount` SMB 3.1.1 setup.
+If you want more detail on any part of the setup, the rest of the docs are in the repo:
+- **[USER_MANUAL.md](../USER_MANUAL.md)** — Setup steps for GRUB serial output, iLO, and daily use
+- **[DESKTOP_SMB_CLIENT.md](DESKTOP_SMB_CLIENT.md)** — Desktop SMB mounting details
+- **[SERVER_AND_SAMBA_SETUP.md](SERVER_AND_SAMBA_SETUP.md)** — Server accounts, drives, and `smb.conf`
+- **[SCRIPT_CONVENTIONS.md](SCRIPT_CONVENTIONS.md)** — Filename keywords and exit codes
+- **[PREBOOT_LUKS_UNLOCK.md](PREBOOT_LUKS_UNLOCK.md)** — Technical notes on HPE iLO 5 serial console unlocking
+- **[KEYRING_GUIDE.md](KEYRING_GUIDE.md)** — Ubuntu GNOME Keyring and `libsecret` notes
