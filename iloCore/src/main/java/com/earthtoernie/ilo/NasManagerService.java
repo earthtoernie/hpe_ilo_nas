@@ -22,7 +22,9 @@ import com.earthtoernie.ilo.ssh.VspSession;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
@@ -68,6 +70,66 @@ public class NasManagerService implements AutoCloseable {
 
     public NasSshSession getNasSshSession() {
         return nasSshSession;
+    }
+
+    public record LoadedProfileState(
+            NasConfig config,
+            NasCredentials credentials,
+            List<StoredSecretStatus> statuses
+    ) {}
+
+    /**
+     * Single-pass startup loader that queries each Keyring slot at most once instead of repeating
+     * D-Bus {@code libsecret} lookups across {@link #loadConfig()}, {@link #loadCredentials(NasConfig)},
+     * and {@link #inspectStoredSecrets(NasConfig)}.
+     */
+    public LoadedProfileState loadProfileState() {
+        NasConfig rawCfg = configStore.load();
+        String legacyHost = IloTarget.parse(rawCfg.iloHost()).sshHost();
+        String rawLegacyHost = rawCfg.iloHost();
+        String legacyUser = rawCfg.iloUsername();
+
+        Map<SecretKey, Optional<String>> fetched = new EnumMap<>(SecretKey.class);
+        List<StoredSecretStatus> statuses = new ArrayList<>();
+        for (SecretKey key : SecretKey.values()) {
+            Optional<String> val = lookupWithFallback(key, legacyHost, rawLegacyHost, legacyUser);
+            fetched.put(key, val);
+            statuses.add(StoredSecretStatus.fromStoredValue(key, val.orElse(null)));
+        }
+
+        String connectionUrl = fetched.get(SecretKey.CONNECTION_URL)
+                .filter(s -> !s.isBlank())
+                .orElse(rawCfg.iloHost());
+        String username = fetched.get(SecretKey.ILO_USERNAME)
+                .filter(s -> !s.isBlank())
+                .orElse(rawCfg.iloUsername());
+        String iloPassword = fetched.get(SecretKey.ILO_PASSWORD).orElse("");
+        String sshPrivateKey = fetched.get(SecretKey.SSH_PRIVATE_KEY).orElse("");
+        String sshKeyPassphrase = fetched.get(SecretKey.SSH_KEY_PASSPHRASE).orElse("");
+        String separateSshPassword = fetched.get(SecretKey.SSH_PASSWORD).orElse("");
+        String dmCryptPassphrase = fetched.get(SecretKey.DMCRYPT_PASSPHRASE).orElse("");
+        String nasHost = fetched.get(SecretKey.NAS_SSH_HOST)
+                .filter(s -> !s.isBlank())
+                .orElse(rawCfg.nasOsHost());
+        String nasUser = fetched.get(SecretKey.NAS_SSH_USERNAME)
+                .filter(s -> !s.isBlank())
+                .orElse(rawCfg.nasOsUsername());
+        String nasPassword = fetched.get(SecretKey.NAS_SSH_PASSWORD).orElse("");
+
+        NasConfig syncedConfig = rawCfg.withTargets(connectionUrl, username, nasHost, nasUser);
+        NasCredentials creds = new NasCredentials(
+                connectionUrl,
+                username,
+                iloPassword,
+                sshPrivateKey,
+                sshKeyPassphrase,
+                separateSshPassword,
+                dmCryptPassphrase,
+                nasHost,
+                nasUser,
+                nasPassword
+        );
+        return new LoadedProfileState(syncedConfig, creds, List.copyOf(statuses));
     }
 
     public NasConfig loadConfig() {
@@ -607,6 +669,12 @@ public class NasManagerService implements AutoCloseable {
         String nasPassword = (config.nasOsSshAuthMethod() == SshAuthMethod.PASSWORD)
                 ? credentials.effectiveNasPassword(config.useIloPasswordForNasSsh())
                 : null;
+        String fallbackPassword = (config.nasOsSshAuthMethod() != SshAuthMethod.PASSWORD)
+                ? credentials.effectiveNasPassword(config.useIloPasswordForNasSsh())
+                : null;
+        if (fallbackPassword != null && fallbackPassword.isEmpty()) {
+            fallbackPassword = null;
+        }
         String keyPath = (config.nasOsPrivateKeyPath() != null && !config.nasOsPrivateKeyPath().isBlank())
                 ? config.nasOsPrivateKeyPath()
                 : config.sshPrivateKeyPath();
@@ -619,6 +687,7 @@ public class NasManagerService implements AutoCloseable {
                 keyPath,
                 credentials.sshPrivateKey(),
                 credentials.sshKeyPassphrase(),
+                fallbackPassword,
                 SshConnectionConfig.DEFAULT_TIMEOUT_MS
         );
     }

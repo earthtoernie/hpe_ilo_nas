@@ -274,9 +274,10 @@ public class MainWindowController extends BaseController implements Initializabl
         NasManagerService svc = getNasManagerService();
         executor.submit(() -> {
             try {
-                NasConfig cfg = svc.loadConfig();
-                NasCredentials creds = svc.loadCredentials(cfg);
-                List<StoredSecretStatus> statuses = svc.inspectStoredSecrets(cfg);
+                NasManagerService.LoadedProfileState state = svc.loadProfileState();
+                NasConfig cfg = state.config();
+                NasCredentials creds = state.credentials();
+                List<StoredSecretStatus> statuses = state.statuses();
 
                 Platform.runLater(() -> {
                     this.currentConfig = cfg.withTargets(
@@ -1287,14 +1288,25 @@ public class MainWindowController extends BaseController implements Initializabl
                     "Configure your iLO Connection URL, Username, and iLO Password in Connection & Secrets to send power commands.");
             return;
         }
+        String nasHostForSmb = currentCredentials.effectiveNasHost(cfg, fallbackRedfishHostName());
+        var localMounts = (getViewFactory() != null && (action == PowerAction.GRACEFUL_SHUTDOWN || action == PowerAction.FORCE_OFF))
+                ? getViewFactory().getScriptRunnerWindow().probeLocalSmbMounts(nasHostForSmb)
+                : null;
+        boolean hasMountedLocalSmb = localMounts != null && localMounts.anyMounted();
+
         if (action.isDestructive()) {
             Alert confirm = new Alert(Alert.AlertType.CONFIRMATION);
             confirm.initOwner(getViewFactory().getPrimaryStage());
             confirm.setTitle("Confirm " + action.getDisplayName());
             confirm.setHeaderText(action.getDisplayName() + " on " + creds.target().redfishBaseUrl() + "?");
-            String detail = action == PowerAction.GRACEFUL_SHUTDOWN
-                    ? "This cleanly shuts down the NAS OS and re-locks the encrypted main drive."
-                    : "Are you sure you want to send '" + action.getRedfishResetType() + "' via HPE iLO Redfish?";
+            String smbNote = hasMountedLocalSmb
+                    ? "\n\nNote: Mounted desktop SMB share(s) (" + localMounts.detailText()
+                    + ") will be unmounted on this PC first so your file manager does not hang."
+                    : "";
+            String detail = (action == PowerAction.GRACEFUL_SHUTDOWN
+                    ? "This cleanly shuts down the NAS OS and re-locks the encrypted drives."
+                    : "Are you sure you want to send '" + action.getRedfishResetType() + "' via HPE iLO Redfish?")
+                    + smbNote;
             confirm.setContentText(detail);
             Optional<ButtonType> choice = confirm.showAndWait();
             if (choice.isEmpty() || choice.get() != ButtonType.OK) {
@@ -1314,9 +1326,17 @@ public class MainWindowController extends BaseController implements Initializabl
         }
 
         appendLog("Sending Redfish power action: " + action.getDisplayName() + "...");
-        workflowPhaseLabel.setText("Sending " + action.getDisplayName() + "...");
+        workflowPhaseLabel.setText(hasMountedLocalSmb
+                ? "Unmounting desktop SMB shares before " + action.getDisplayName() + "..."
+                : "Sending " + action.getDisplayName() + "...");
         executor.submit(() -> {
             try {
+                if (hasMountedLocalSmb && getViewFactory() != null) {
+                    getViewFactory().getScriptRunnerWindow().unmountAllLocalSmbSynchronously(
+                            nasHostForSmb,
+                            msg -> Platform.runLater(() -> appendLog(msg))
+                    );
+                }
                 getNasManagerService().sendPowerAction(cfg, creds, action);
                 Platform.runLater(() -> {
                     appendLog("Redfish accepted: " + action.getDisplayName());
@@ -1388,6 +1408,26 @@ public class MainWindowController extends BaseController implements Initializabl
     @FXML
     void openDesktopScriptRunnerTabAction(ActionEvent event) {
         getViewFactory().showScriptRunnerWindow(1, currentConfig, currentCredentials, fallbackRedfishHostName());
+    }
+
+    @FXML
+    void unlockDataAndMountSmbAction(ActionEvent event) {
+        getViewFactory().getScriptRunnerWindow().unlockDataDriveAndMountStuff(
+                getViewFactory().getPrimaryStage(),
+                currentConfig,
+                currentCredentials,
+                fallbackRedfishHostName()
+        );
+    }
+
+    @FXML
+    void unmountSmbAndLockDrivesAction(ActionEvent event) {
+        getViewFactory().getScriptRunnerWindow().unmountAllSmbAndLockDrives(
+                getViewFactory().getPrimaryStage(),
+                currentConfig,
+                currentCredentials,
+                fallbackRedfishHostName()
+        );
     }
 
     @FXML

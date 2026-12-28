@@ -82,6 +82,9 @@
                             </MenuItem>
                             <MenuItem mnemonicParsing="false" onAction="#openDesktopScriptRunnerTabAction" text="Open Local Desktop SMB Mounts..."/>
                             <SeparatorMenuItem/>
+                            <MenuItem mnemonicParsing="false" onAction="#unlockDataAndMountSmbAction" text="1-Click: Unlock Data Drive &amp; Mount 'stuff'"/>
+                            <MenuItem mnemonicParsing="false" onAction="#unmountSmbAndLockDrivesAction" text="1-Click: Unmount All SMB &amp; Lock NAS Drives..."/>
+                            <SeparatorMenuItem/>
                             <MenuItem mnemonicParsing="false" onAction="#runLocalMountStuffNowAction" text="This PC: Mount 'stuff' (~/nas/stuff)"/>
                             <MenuItem mnemonicParsing="false" onAction="#runLocalUnmountStuffNowAction" text="This PC: Unmount 'stuff'"/>
                             <Menu fx:id="localDesktopScriptsSubMenu" mnemonicParsing="false" text="This PC: More Desktop SMB Shares">
@@ -300,6 +303,14 @@
                     <Button fx:id="openScriptRunnerButton" maxWidth="Infinity" mnemonicParsing="false"
                             onAction="#openScriptRunnerAction" styleClass="primary-action-button"
                             text="NAS Script Runner (Drives &amp; Rsync)..."/>
+                    <HBox spacing="6.0">
+                        <Button maxWidth="Infinity" mnemonicParsing="false"
+                                onAction="#unlockDataAndMountSmbAction" styleClass="secondary-action-button"
+                                text="Unlock &amp; Mount SMB" HBox.hgrow="ALWAYS"/>
+                        <Button maxWidth="Infinity" mnemonicParsing="false"
+                                onAction="#unmountSmbAndLockDrivesAction" styleClass="secondary-action-button"
+                                text="Lock Drives" HBox.hgrow="ALWAYS"/>
+                    </HBox>
                     <Button fx:id="autoStartAllButton" maxWidth="Infinity" mnemonicParsing="false"
                             onAction="#startAndUnlockAction" styleClass="secondary-action-button"
                             text="Auto Start &amp; Unlock (1-Click)"/>

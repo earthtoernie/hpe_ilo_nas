@@ -62,6 +62,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 
 /**
  * Uncluttered, unified Script Runner window for both:
@@ -239,6 +240,234 @@ public class ScriptRunnerWindow {
         });
     }
 
+    public LocalDesktopScriptRunner.LocalSmbMountStatus probeLocalSmbMounts(String nasHost) {
+        return localDesktopRunner.probeLocalSmbMounts(nasHost);
+    }
+
+    /**
+     * Best-effort synchronous unmount of all local desktop SMB shares ({@code 69_local_smbuser__unmount-all-smb.sh})
+     * used right before sending Redfish {@code GracefulShutdown} so Ubuntu GVFS/Nautilus never hangs on a dead NAS.
+     */
+    public void unmountAllLocalSmbSynchronously(String nasHost, Consumer<String> onLog) {
+        try {
+            List<RemoteScriptDescriptor> locals = localDesktopRunner.discoverLocalScripts();
+            Optional<RemoteScriptDescriptor> unmountAll = locals.stream()
+                    .filter(s -> s.fileName().startsWith("69_"))
+                    .findFirst();
+            if (unmountAll.isEmpty()) {
+                return;
+            }
+            ScriptExecutionResult res = localDesktopRunner.executeLocalScript(
+                    unmountAll.get(),
+                    nasHost,
+                    currentProfile,
+                    buildRunnerSecrets().sudoPassword(),
+                    null,
+                    () -> false
+            );
+            LocalDesktopScriptRunner.LocalSmbMountStatus updated = localDesktopRunner.probeLocalSmbMounts(nasHost);
+            Platform.runLater(() -> updateDesktopMountCard(updated));
+            if (onLog != null) {
+                onLog.accept("Unmounted local desktop SMB shares (" + res.summaryMessage() + ").");
+            }
+        } catch (Exception e) {
+            log.warn("Local SMB unmount before shutdown encountered error: {}", e.getMessage());
+            if (onLog != null) {
+                onLog.accept("Note: local SMB unmount check reported: " + e.getMessage());
+            }
+        }
+    }
+
+    /**
+     * One-click workflow: unlocks Primary NAS Drive ({@code 10_*}) over SSH, then immediately mounts
+     * {@code //nas/stuff} ({@code 60_*}) rootlessly on this Ubuntu desktop.
+     */
+    public void unlockDataDriveAndMountStuff(
+            Stage activeOwner,
+            NasConfig config,
+            NasCredentials credentials,
+            String fallbackHost
+    ) {
+        this.ownerStage = activeOwner;
+        updateConnectionState(config, credentials, fallbackHost);
+        if (!running.compareAndSet(false, true)) {
+            showToastEverywhere(ToastManager.Variant.INFO, "Script Already Running",
+                    "Wait for the active script to finish or click Cancel.", null);
+            return;
+        }
+        cancelRequested.set(false);
+        String nasHost = effectiveNasHost();
+        SshConnectionConfig sshCfg = buildSshConfig();
+        RunnerSecrets secrets = buildRunnerSecrets();
+        NasScriptBackend backend = activeBackend();
+        RunnerProfileConfig profileSnap = readProfileFromFields();
+
+        setRunningUi(true, "1/2 Unlocking NAS Data Drive + 2/2 Mounting ~/nas/stuff...");
+        appendOutput("\n[" + nowTs() + "] ▶ [1-Click Combo] Unlock NAS Data Drive + Mount ~/nas/stuff\n");
+
+        executor.submit(() -> {
+            try {
+                RunnerProfileConfig effectiveProfile = profileSnap;
+                if (effectiveProfile.dataDriveDevice().isBlank()) {
+                    effectiveProfile = backend.pullRemoteDrivesEnv(sshCfg, effectiveProfile);
+                }
+                List<RemoteScriptDescriptor> remotes = backend.discoverScripts(sshCfg, effectiveProfile);
+                RemoteScriptDescriptor unlockData = remotes.stream()
+                        .filter(s -> s.fileName().startsWith("10_"))
+                        .findFirst()
+                        .orElseThrow(() -> new IllegalStateException(
+                                "Remote script 10_*__unlock-nasdrive.sh not found in " + profileSnap.remoteScriptDir()
+                                        + " (click 'Deploy NAS Scripts' first)."));
+
+                ScriptExecutionResult r1 = backend.executeScript(
+                        unlockData, sshCfg, effectiveProfile, secrets,
+                        chunk -> Platform.runLater(() -> appendOutput(chunk)),
+                        cancelRequested::get
+                );
+                if (!r1.succeeded()) {
+                    finishComboOutcome(r1, backend, sshCfg, effectiveProfile, nasHost);
+                    return;
+                }
+
+                List<RemoteScriptDescriptor> locals = localDesktopRunner.discoverLocalScripts();
+                RemoteScriptDescriptor mountStuff = locals.stream()
+                        .filter(s -> s.fileName().startsWith("60_"))
+                        .findFirst()
+                        .orElseThrow(() -> new IllegalStateException("Local desktop script 60_* not found."));
+
+                ScriptExecutionResult r2 = localDesktopRunner.executeLocalScript(
+                        mountStuff, nasHost, effectiveProfile, secrets.sudoPassword(),
+                        chunk -> Platform.runLater(() -> appendOutput(chunk)),
+                        cancelRequested::get
+                );
+                finishComboOutcome(r2, backend, sshCfg, effectiveProfile, nasHost);
+            } catch (Exception e) {
+                Platform.runLater(() -> {
+                    running.set(false);
+                    setRunningUi(false, "Combo failed: " + e.getMessage());
+                    setBadgeStyle(executionBadgeLabel, "ERROR", "pill-error");
+                    appendOutput("\n[" + nowTs() + "] ERROR: " + e.getMessage() + "\n");
+                    showToastEverywhere(ToastManager.Variant.ERROR, "Unlock & Mount Failed", e.getMessage(), null);
+                });
+            }
+        });
+    }
+
+    /**
+     * One-click lock-down workflow: unmounts all desktop SMB shares ({@code 69_*}) first so no open
+     * SMB handles block {@code umount}, then locks all NAS LUKS data/backup drives ({@code 50_*}).
+     */
+    public void unmountAllSmbAndLockDrives(
+            Stage activeOwner,
+            NasConfig config,
+            NasCredentials credentials,
+            String fallbackHost
+    ) {
+        this.ownerStage = activeOwner;
+        updateConnectionState(config, credentials, fallbackHost);
+        if (running.get()) {
+            showToastEverywhere(ToastManager.Variant.INFO, "Script Already Running",
+                    "Wait for the active script to finish or click Cancel.", null);
+            return;
+        }
+        boolean askConfirm = confirmPromptsCheckBox == null || confirmPromptsCheckBox.isSelected();
+        if (askConfirm) {
+            Alert confirm = new Alert(Alert.AlertType.CONFIRMATION);
+            if (stage != null && stage.isShowing()) {
+                confirm.initOwner(stage);
+            } else if (ownerStage != null) {
+                confirm.initOwner(ownerStage);
+            }
+            confirm.setTitle("Confirm Unmount SMB & Lock NAS Drives");
+            confirm.setHeaderText("Unmount all local ~/nas SMB shares and LUKS-lock all 4 TB NAS drives?");
+            confirm.setContentText("1. Unmounts all NAS SMB shares on this desktop PC.\n"
+                    + "2. Flushes writes, unmounts, and closes LUKS volumes on " + effectiveNasHost() + ".");
+            Optional<ButtonType> res = confirm.showAndWait();
+            if (res.isEmpty() || res.get() != ButtonType.OK) {
+                return;
+            }
+        }
+        if (!running.compareAndSet(false, true)) {
+            return;
+        }
+        cancelRequested.set(false);
+        String nasHost = effectiveNasHost();
+        SshConnectionConfig sshCfg = buildSshConfig();
+        RunnerSecrets secrets = buildRunnerSecrets();
+        NasScriptBackend backend = activeBackend();
+        RunnerProfileConfig profileSnap = readProfileFromFields();
+
+        setRunningUi(true, "1/2 Unmounting Desktop SMB + 2/2 Locking NAS LUKS Drives...");
+        appendOutput("\n[" + nowTs() + "] ▶ [1-Click Combo] Unmount All Desktop SMB + Lock All NAS Drives\n");
+
+        executor.submit(() -> {
+            try {
+                List<RemoteScriptDescriptor> locals = localDesktopRunner.discoverLocalScripts();
+                Optional<RemoteScriptDescriptor> unmountAll = locals.stream()
+                        .filter(s -> s.fileName().startsWith("69_"))
+                        .findFirst();
+                if (unmountAll.isPresent()) {
+                    localDesktopRunner.executeLocalScript(
+                            unmountAll.get(), nasHost, profileSnap, secrets.sudoPassword(),
+                            chunk -> Platform.runLater(() -> appendOutput(chunk)),
+                            cancelRequested::get
+                    );
+                }
+
+                RunnerProfileConfig effectiveProfile = profileSnap;
+                if (effectiveProfile.dataDriveDevice().isBlank() && effectiveProfile.backupDriveDevice().isBlank()) {
+                    effectiveProfile = backend.pullRemoteDrivesEnv(sshCfg, effectiveProfile);
+                }
+                List<RemoteScriptDescriptor> remotes = backend.discoverScripts(sshCfg, effectiveProfile);
+                RemoteScriptDescriptor lockAll = remotes.stream()
+                        .filter(s -> s.fileName().startsWith("50_"))
+                        .findFirst()
+                        .orElseThrow(() -> new IllegalStateException(
+                                "Remote script 50_*__lock-all-drives.sh not found in " + profileSnap.remoteScriptDir()));
+
+                ScriptExecutionResult r2 = backend.executeScript(
+                        lockAll, sshCfg, effectiveProfile, secrets,
+                        chunk -> Platform.runLater(() -> appendOutput(chunk)),
+                        cancelRequested::get
+                );
+                finishComboOutcome(r2, backend, sshCfg, effectiveProfile, nasHost);
+            } catch (Exception e) {
+                Platform.runLater(() -> {
+                    running.set(false);
+                    setRunningUi(false, "Lock combo failed: " + e.getMessage());
+                    setBadgeStyle(executionBadgeLabel, "ERROR", "pill-error");
+                    appendOutput("\n[" + nowTs() + "] ERROR: " + e.getMessage() + "\n");
+                    showToastEverywhere(ToastManager.Variant.ERROR, "Unmount & Lock Failed", e.getMessage(), null);
+                });
+            }
+        });
+    }
+
+    private void finishComboOutcome(
+            ScriptExecutionResult finalResult,
+            NasScriptBackend backend,
+            SshConnectionConfig sshCfg,
+            RunnerProfileConfig effectiveProfile,
+            String nasHost
+    ) {
+        LocalDesktopScriptRunner.LocalSmbMountStatus localMounts = localDesktopRunner.probeLocalSmbMounts(nasHost);
+        List<DriveLockStatus> drives = List.of();
+        try {
+            drives = backend.probeDriveStatuses(sshCfg, effectiveProfile);
+        } catch (Exception ignored) {
+        }
+        List<DriveLockStatus> finalDrives = drives;
+        Platform.runLater(() -> {
+            running.set(false);
+            applyExecutionResultUi(finalResult);
+            updateDesktopMountCard(localMounts);
+            if (!finalDrives.isEmpty()) {
+                updateDriveCards(finalDrives);
+            }
+            emitOutcomeToast(finalResult);
+        });
+    }
+
     public void refreshScriptsInBackground(
             Stage activeOwner,
             NasConfig config,
@@ -372,7 +601,24 @@ public class ScriptRunnerWindow {
         scriptListsTabPane.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
         VBox.setVgrow(scriptListsTabPane, Priority.ALWAYS);
 
-        leftPane.getChildren().addAll(listHeader, scriptListsTabPane);
+        HBox quickComboRow = new HBox(8.0);
+        quickComboRow.setAlignment(Pos.CENTER_LEFT);
+        Button quickUnlockMountBtn = new Button("⚡ 1-Click: Unlock Data + Mount 'stuff'");
+        quickUnlockMountBtn.setMaxWidth(Double.MAX_VALUE);
+        quickUnlockMountBtn.getStyleClass().add("primary-action-button");
+        quickUnlockMountBtn.setOnAction(e -> unlockDataDriveAndMountStuff(
+                stage, currentConfig, currentCredentials, fallbackHostName));
+        HBox.setHgrow(quickUnlockMountBtn, Priority.ALWAYS);
+
+        Button quickLockAllBtn = new Button("1-Click: Unmount SMB + Lock Drives");
+        quickLockAllBtn.setMaxWidth(Double.MAX_VALUE);
+        quickLockAllBtn.getStyleClass().add("secondary-action-button");
+        quickLockAllBtn.setOnAction(e -> unmountAllSmbAndLockDrives(
+                stage, currentConfig, currentCredentials, fallbackHostName));
+        HBox.setHgrow(quickLockAllBtn, Priority.ALWAYS);
+        quickComboRow.getChildren().addAll(quickUnlockMountBtn, quickLockAllBtn);
+
+        leftPane.getChildren().addAll(quickComboRow, listHeader, scriptListsTabPane);
 
         VBox rightPane = new VBox(8.0);
         rightPane.setPadding(new Insets(2, 0, 2, 6));
@@ -473,6 +719,7 @@ public class ScriptRunnerWindow {
         VBox card = new VBox(5.0);
         card.getStyleClass().add("summary-card");
         Label title = new Label(heading);
+        title.setMinWidth(Region.USE_PREF_SIZE);
         title.getStyleClass().add("card-title");
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
@@ -480,6 +727,7 @@ public class ScriptRunnerWindow {
         top.setAlignment(Pos.CENTER_LEFT);
 
         if (optionalAction != null) {
+            optionalAction.setMinWidth(Region.USE_PREF_SIZE);
             Region dSpacer = new Region();
             HBox.setHgrow(dSpacer, Priority.ALWAYS);
             HBox bottom = new HBox(6.0, detail, dSpacer, optionalAction);

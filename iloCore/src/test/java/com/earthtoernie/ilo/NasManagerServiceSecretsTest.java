@@ -123,4 +123,59 @@ class NasManagerServiceSecretsTest {
             assertEquals("legacy-ilo-pw", secretStore.lookupProfile(SecretKey.ILO_PASSWORD).orElse(""));
         }
     }
+
+    @Test
+    void loadProfileStateAndNasSshFallbackWorkInSinglePass(@TempDir Path tempDir) throws Exception {
+        ConfigStore configStore = new ConfigStore(tempDir.resolve("config.properties"));
+        InMemorySecretStore secretStore = new InMemorySecretStore();
+
+        try (NasManagerService svc = new NasManagerService(configStore, secretStore, new VspSession())) {
+            NasConfig cfg = new NasConfig(
+                    "https://ilo.localdomain",
+                    "Administrator",
+                    22,
+                    true,
+                    SshAuthMethod.SSH_KEY_AGENT,
+                    "",
+                    true,
+                    "",
+                    "",
+                    "nas.localdomain",
+                    "administrator",
+                    22,
+                    SshAuthMethod.SSH_KEY_AGENT,
+                    "",
+                    true,
+                    false,
+                    15,
+                    true,
+                    true,
+                    true,
+                    true
+            );
+            NasCredentials creds = new NasCredentials(
+                    "https://ilo.localdomain",
+                    "Administrator",
+                    "shared-vault-pw",
+                    "",
+                    "",
+                    "",
+                    "boot-luks-pw",
+                    "nas.localdomain",
+                    "administrator",
+                    ""
+            );
+            svc.saveConfigAndCredentials(cfg, creds);
+
+            NasManagerService.LoadedProfileState state = svc.loadProfileState();
+            assertEquals("https://ilo.localdomain", state.config().iloHost());
+            assertEquals("nas.localdomain", state.config().nasOsHost());
+            assertEquals("shared-vault-pw", state.credentials().iloPassword());
+            assertEquals("boot-luks-pw", state.credentials().dmCryptPassphrase());
+            assertEquals(SecretKey.values().length, state.statuses().size());
+
+            var nasSshCfg = svc.buildNasSshConnectionConfig(state.config(), state.credentials(), "");
+            assertEquals("shared-vault-pw", nasSshCfg.fallbackPassword());
+        }
+    }
 }

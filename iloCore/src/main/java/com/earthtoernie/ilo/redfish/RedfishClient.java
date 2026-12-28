@@ -23,6 +23,8 @@ import java.security.cert.X509Certificate;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 
 /**
  * HPE iLO 5 Redfish HTTPS REST client using Java 25's built-in {@link HttpClient}.
@@ -32,6 +34,9 @@ public class RedfishClient implements AutoCloseable {
     private static final Logger log = LoggerFactory.getLogger(RedfishClient.class);
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final Duration TIMEOUT = Duration.ofSeconds(12);
+
+    private static volatile HttpClient sharedStrictClient;
+    private static volatile HttpClient sharedTrustAllClient;
 
     private final String baseUrl;
     private final HttpClient httpClient;
@@ -44,7 +49,7 @@ public class RedfishClient implements AutoCloseable {
             throw new RedfishException("iLO Connection URL / Host is empty.");
         }
         this.baseUrl = target.redfishBaseUrl();
-        this.httpClient = buildHttpClient(trustSelfSignedTls);
+        this.httpClient = sharedHttpClient(trustSelfSignedTls);
     }
 
     public RedfishParser.ServiceRootInfo probeServiceRoot() throws RedfishException {
@@ -100,24 +105,27 @@ public class RedfishClient implements AutoCloseable {
 
     public NasStatus fetchStatus() throws RedfishException {
         requireSession();
-        RedfishParser.ServiceRootInfo rootInfo = probeServiceRoot();
-        String systemJson = get("/redfish/v1/Systems/1/", true);
 
-        String thermalJson = null;
-        try {
-            thermalJson = get("/redfish/v1/Chassis/1/Thermal/", true);
-        } catch (RedfishException e) {
-            log.debug("Thermal endpoint unavailable: {}", e.getMessage());
-        }
+        CompletableFuture<String> rootFuture = getAsync("/redfish/v1/", false);
+        CompletableFuture<String> systemFuture = getAsync("/redfish/v1/Systems/1/", true);
+        CompletableFuture<String> thermalFuture = getAsync("/redfish/v1/Chassis/1/Thermal/", true)
+                .exceptionally(ex -> {
+                    log.debug("Thermal endpoint unavailable: {}", ex.getMessage());
+                    return null;
+                });
+        CompletableFuture<String> powerFuture = getAsync("/redfish/v1/Chassis/1/Power/", true)
+                .exceptionally(ex -> {
+                    log.debug("Power endpoint unavailable: {}", ex.getMessage());
+                    return null;
+                });
 
-        String powerJson = null;
-        try {
-            powerJson = get("/redfish/v1/Chassis/1/Power/", true);
-        } catch (RedfishException e) {
-            log.debug("Power endpoint unavailable: {}", e.getMessage());
-        }
+        String rootBody = unwrapFuture(rootFuture);
+        String systemJson = unwrapFuture(systemFuture);
+        String thermalJson = thermalFuture.join();
+        String powerJson = powerFuture.join();
 
         try {
+            RedfishParser.ServiceRootInfo rootInfo = RedfishParser.parseServiceRoot(rootBody);
             return RedfishParser.parseStatus(rootInfo, systemJson, thermalJson, powerJson, Instant.now());
         } catch (IOException e) {
             throw new RedfishException("Failed to parse iLO Redfish status payload: " + e.getMessage(), e);
@@ -189,6 +197,43 @@ public class RedfishClient implements AutoCloseable {
         }
     }
 
+    private CompletableFuture<String> getAsync(String path, boolean authenticated) {
+        HttpRequest.Builder builder = HttpRequest.newBuilder()
+                .uri(URI.create(baseUrl + path))
+                .timeout(TIMEOUT)
+                .header("Accept", "application/json")
+                .header("OData-Version", "4.0")
+                .GET();
+        if (authenticated) {
+            builder.header("X-Auth-Token", authToken);
+        }
+        return httpClient.sendAsync(builder.build(), HttpResponse.BodyHandlers.ofString())
+                .thenApply(response -> {
+                    int code = response.statusCode();
+                    if (code < 200 || code >= 300) {
+                        String detail = RedfishParser.parseErrorMessage(response.body());
+                        throw new CompletionException(new RedfishException(
+                                "GET " + path + " failed (HTTP " + code + ")" + (detail.isEmpty() ? "" : ": " + detail),
+                                code
+                        ));
+                    }
+                    return response.body();
+                });
+    }
+
+    private String unwrapFuture(CompletableFuture<String> future) throws RedfishException {
+        try {
+            return future.join();
+        } catch (CompletionException ce) {
+            Throwable cause = ce.getCause();
+            if (cause instanceof RedfishException re) {
+                throw re;
+            }
+            throw new RedfishException("Unable to reach " + baseUrl + ": "
+                    + (cause != null ? cause.getMessage() : ce.getMessage()), cause);
+        }
+    }
+
     private void requireSession() throws RedfishException {
         if (authToken == null || authToken.isBlank()) {
             throw new RedfishException("No active Redfish session. Call login() first.");
@@ -215,6 +260,32 @@ public class RedfishClient implements AutoCloseable {
             } finally {
                 authToken = null;
                 sessionUri = null;
+            }
+        }
+    }
+
+    private static HttpClient sharedHttpClient(boolean trustSelfSignedTls) throws RedfishException {
+        if (trustSelfSignedTls) {
+            HttpClient existing = sharedTrustAllClient;
+            if (existing != null) {
+                return existing;
+            }
+            synchronized (RedfishClient.class) {
+                if (sharedTrustAllClient == null) {
+                    sharedTrustAllClient = buildHttpClient(true);
+                }
+                return sharedTrustAllClient;
+            }
+        } else {
+            HttpClient existing = sharedStrictClient;
+            if (existing != null) {
+                return existing;
+            }
+            synchronized (RedfishClient.class) {
+                if (sharedStrictClient == null) {
+                    sharedStrictClient = buildHttpClient(false);
+                }
+                return sharedStrictClient;
             }
         }
     }
