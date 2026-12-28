@@ -11,7 +11,7 @@ All technical, architectural, convention, server setup, and desktop client guide
    - How to use **`Scripts → Script Conventions & Describe...`** in the GUI
 2. **[DESKTOP_SMB_CLIENT.md](DESKTOP_SMB_CLIENT.md)** — **Ubuntu Desktop CIFS / Samba Client Mount Guide**:
    - Mounting `//nas.localdomain/stuff` (and sibling shares) on the Ubuntu desktop workstation (`/mnt/stuff`)
-   - Setting up `${HOME}/.smbcreds` (`chmod 600`) and `cifs-utils` (`vers=3.1.1`)
+   - Rootless `gio mount` (`~/nas/stuff`) plus optional `~/.smbcreds` (`chmod 600`) and `cifs-utils` (`vers=3.1.1`)
    - Reference for the desktop scripts moved from repo root into **[internal/scripts/desktop-client/](../internal/scripts/desktop-client/)**
 3. **[SERVER_AND_SAMBA_SETUP.md](SERVER_AND_SAMBA_SETUP.md)** — **NAS Host (`nas.localdomain`) Accounts, LUKS & Samba Setup**:
    - Required Ubuntu Server packages, `/etc/passwd` UIDs (`administrator = 1000`, `nasuser = 1001`), 3-SSD Samsung 870 EVO LUKS layout, and Samba `SMB3_11` configuration (paired with **[internal/samba/smb.conf](../internal/samba/smb.conf)**)

@@ -221,13 +221,26 @@ public class UbuntuConventionScriptBackend implements NasScriptBackend {
                 cleanupLegacy.append("rm -f ").append(shQuote(oldPath)).append("; ");
             }
 
-            runOnSession(session,
-                    "mkdir -p \"$HOME/.config/nas-scripts\" " + shQuote(dir)
-                            + " && " + cleanupLegacy
-                            + "cat > \"$HOME/.config/nas-scripts/drives.env\""
-                            + " && chmod 600 \"$HOME/.config/nas-scripts/drives.env\"",
-                    profile.toDrivesEnvFileContent().getBytes(StandardCharsets.UTF_8),
-                    15_000);
+            boolean hasConfiguredDrives = !profile.dataDriveDevice().isBlank() || !profile.backupDriveDevice().isBlank();
+            if (hasConfiguredDrives) {
+                runOnSession(session,
+                        "mkdir -p \"$HOME/.config/nas-scripts\" " + shQuote(dir)
+                                + " && " + cleanupLegacy
+                                + "cat > \"$HOME/.config/nas-scripts/drives.env\""
+                                + " && chmod 600 \"$HOME/.config/nas-scripts/drives.env\"",
+                        profile.toDrivesEnvFileContent().getBytes(StandardCharsets.UTF_8),
+                        15_000);
+            } else {
+                // Preserve any existing host drives.env when local drive device fields are blank
+                runOnSession(session,
+                        "mkdir -p \"$HOME/.config/nas-scripts\" " + shQuote(dir)
+                                + " && " + cleanupLegacy
+                                + "if [ ! -f \"$HOME/.config/nas-scripts/drives.env\" ]; then "
+                                + "cat > \"$HOME/.config/nas-scripts/drives.env\" && chmod 600 \"$HOME/.config/nas-scripts/drives.env\"; "
+                                + "fi",
+                        profile.toDrivesEnvFileContent().getBytes(StandardCharsets.UTF_8),
+                        15_000);
+            }
 
             int deployed = 0;
             for (String fileName : BUNDLED_SCRIPT_FILES) {

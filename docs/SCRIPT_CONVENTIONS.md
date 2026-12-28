@@ -60,7 +60,7 @@ Because SSH `ChannelExec` runs with `PTY` disabled (`setPty(false)`), piped secr
 
 ## 4. Injected Universal Environment Variables (`drives.env`)
 
-| Canonical Variable | Short Token Alias | Default on `nas.localdomain` |
+| Canonical Variable | Short Token Alias | Example Value in `~/.config/nas-scripts/drives.env` |
 | --- | --- | --- |
 | `NAS_DATA_DRIVE` | `HDD_SN1` | `/dev/disk/by-id/ata-Samsung_SSD_870_EVO_4TB_<PRIMARY_SSD_SERIAL>` |
 | `NAS_DATA_MAPPER` | `HDD_MAPPER1` | `nasdrive` |

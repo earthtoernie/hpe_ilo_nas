@@ -503,9 +503,11 @@ public class ScriptRunnerWindow {
         scriptDirField = new TextField(currentProfile.remoteScriptDir());
         sambaUserField = new TextField(currentProfile.sambaUser());
         dataDriveField = new TextField(currentProfile.dataDriveDevice());
+        dataDriveField.setPromptText("/dev/disk/by-id/ata-<PRIMARY_SSD_MODEL_SERIAL>");
         dataMapperField = new TextField(currentProfile.dataDriveMapper());
         dataMountField = new TextField(currentProfile.dataDriveMount());
         backupDriveField = new TextField(currentProfile.backupDriveDevice());
+        backupDriveField.setPromptText("/dev/disk/by-id/ata-<BACKUP_SSD_MODEL_SERIAL>");
         backupMapperField = new TextField(currentProfile.backupDriveMapper());
         backupMountField = new TextField(currentProfile.backupDriveMount());
 
@@ -646,9 +648,19 @@ public class ScriptRunnerWindow {
 
             // 2. Refresh remote NAS scripts & LUKS drive statuses over SSH
             try {
-                List<RemoteScriptDescriptor> remotes = backend.discoverScripts(sshCfg, profileSnap);
-                List<DriveLockStatus> drives = backend.probeDriveStatuses(sshCfg, profileSnap);
+                RunnerProfileConfig effectiveProfile = profileSnap;
+                if (effectiveProfile.dataDriveDevice().isBlank() || effectiveProfile.backupDriveDevice().isBlank()) {
+                    effectiveProfile = backend.pullRemoteDrivesEnv(sshCfg, effectiveProfile);
+                }
+                List<RemoteScriptDescriptor> remotes = backend.discoverScripts(sshCfg, effectiveProfile);
+                List<DriveLockStatus> drives = backend.probeDriveStatuses(sshCfg, effectiveProfile);
+                RunnerProfileConfig syncedProfile = effectiveProfile;
                 Platform.runLater(() -> {
+                    if (!syncedProfile.equals(currentProfile)) {
+                        currentProfile = syncedProfile;
+                        applyProfileToFields(syncedProfile);
+                        saveProfileQuietly();
+                    }
                     remoteScripts.setAll(remotes);
                     if (remoteTab != null) {
                         remoteTab.setText("Remote NAS Server (" + remotes.size() + ")");

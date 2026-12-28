@@ -1,6 +1,6 @@
 # `nas.localdomain` — Internal Ubuntu Server, Accounts, LUKS & Samba Setup
 
-This guide documents how **`nas.localdomain`** (`192.168.1.20`, **HPE ProLiant MicroServer Gen10 Plus**, **Ubuntu 26.04.1 LTS**, kernel `7.0.0-56-generic`) is configured from a fresh default Ubuntu Server install, including user UIDs/GIDs, packages, three-drive LUKS layout, Samba shares, and script organization.
+This guide documents how **`nas.localdomain`** (example LAN IP `192.168.1.20`, **HPE ProLiant MicroServer Gen10 Plus**, **Ubuntu 26.04.1 LTS**, kernel `7.0.0-56-generic`) is configured from a fresh default Ubuntu Server install, including user UIDs/GIDs, packages, three-drive LUKS layout, Samba shares, and script organization.
 
 ---
 
@@ -83,11 +83,11 @@ sudo pdbedit -L -v nasuser
 
 All three internal drives are **Samsung SSD 870 EVO** units. Because Linux `/dev/sdX` letters (`sda`, `sdb`, `sdc`) can shift across reboots, data drives are addressed via stable `/dev/disk/by-id/...` paths stored in `~/.config/nas-scripts/drives.env`:
 
-| Role | Capacity | `/dev/disk/by-id/...` Path | LUKS UUID | Mapper Name | Mount Point | Unlocked When |
-| --- | --- | --- | --- | --- | --- | --- |
-| **OS Boot SSD** | `250 GB` (`sdc3`) | `ata-Samsung_SSD_870_EVO_250GB_<OS_SSD_SERIAL>-part3` | `<OS_LUKS_UUID>` | `dm_crypt-0` → LVM `ubuntu--vg-ubuntu--lv` | `/` | **Pre-boot** via HPE iLO 5 SSH `vsp` (Pipeline Step 3) |
-| **Primary NAS Data SSD** (`HDD_SN1` / `NAS_DATA_DRIVE`) | `4 TB` (`sda`) | `ata-Samsung_SSD_870_EVO_4TB_<PRIMARY_SSD_SERIAL>` | `<PRIMARY_LUKS_UUID>` | `nasdrive` | `/mnt/nasdrive` | **Post-boot** via Script Runner (`10_isadmin_hddkey1_hddsn1__unlock-nasdrive.sh`) |
-| **Backup NAS Data SSD** (`HDD_SN2` / `NAS_BACKUP_DRIVE`) | `4 TB` (`sdb`) | `ata-Samsung_SSD_870_EVO_4TB_<BACKUP_SSD_SERIAL>` | `<BACKUP_LUKS_UUID>` | `backupdrive` | `/mnt/backupdrive` | **Post-boot** via Script Runner (`15_isadmin_hddkey2_hddsn2__unlock-backupdrive.sh`) |
+| Role | Capacity | `/dev/disk/by-id/...` Pattern *(serial redacted)* | Mapper Name | Mount Point | Unlocked When |
+| --- | --- | --- | --- | --- | --- |
+| **OS Boot SSD** | `250 GB` (`sdc3`) | `ata-Samsung_SSD_870_EVO_250GB_<OS_SSD_SERIAL>-part3` | `dm_crypt-0` → LVM `ubuntu--vg-ubuntu--lv` | `/` | **Pre-boot** via HPE iLO 5 SSH `vsp` (Pipeline Step 3) |
+| **Primary NAS Data SSD** (`HDD_SN1` / `NAS_DATA_DRIVE`) | `4 TB` (`sda`) | `ata-Samsung_SSD_870_EVO_4TB_<PRIMARY_SSD_SERIAL>` | `nasdrive` | `/mnt/nasdrive` | **Post-boot** via Script Runner (`10_isadmin_hddkey1_hddsn1__unlock-nasdrive.sh`) |
+| **Backup NAS Data SSD** (`HDD_SN2` / `NAS_BACKUP_DRIVE`) | `4 TB` (`sdb`) | `ata-Samsung_SSD_870_EVO_4TB_<BACKUP_SSD_SERIAL>` | `backupdrive` | `/mnt/backupdrive` | **Post-boot** via Script Runner (`15_isadmin_hddkey2_hddsn2__unlock-backupdrive.sh`) |
 
 *(Note: Both secondary 4 TB LUKS SSDs are intentionally **omitted** from `/etc/crypttab` and `/etc/fstab` so the OS boots unattended after Stage 3 unlocks `dm_crypt-0`, and data drives remain encrypted at rest until unlocked on demand.)*
 

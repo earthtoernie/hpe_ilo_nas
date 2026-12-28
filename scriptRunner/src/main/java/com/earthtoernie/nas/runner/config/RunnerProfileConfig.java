@@ -20,10 +20,10 @@ public record RunnerProfileConfig(
 ) {
     public static final String DEFAULT_BACKEND_ID = "ubuntu-luks-rsync";
     public static final String DEFAULT_SCRIPT_DIR = "/home/administrator/scripts";
-    public static final String DEFAULT_DATA_DRIVE = "/dev/disk/by-id/ata-Samsung_SSD_870_EVO_4TB_<PRIMARY_SSD_SERIAL>";
+    public static final String DEFAULT_DATA_DRIVE = "";
     public static final String DEFAULT_DATA_MAPPER = "nasdrive";
     public static final String DEFAULT_DATA_MOUNT = "/mnt/nasdrive";
-    public static final String DEFAULT_BACKUP_DRIVE = "/dev/disk/by-id/ata-Samsung_SSD_870_EVO_4TB_<BACKUP_SSD_SERIAL>";
+    public static final String DEFAULT_BACKUP_DRIVE = "";
     public static final String DEFAULT_BACKUP_MAPPER = "backupdrive";
     public static final String DEFAULT_BACKUP_MOUNT = "/mnt/backupdrive";
     public static final String DEFAULT_SAMBA_USER = "nasuser";

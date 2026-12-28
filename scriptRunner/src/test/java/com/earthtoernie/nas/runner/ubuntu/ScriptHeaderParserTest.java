@@ -78,10 +78,21 @@ class ScriptHeaderParserTest {
         assertTrue(d.needsSudo());
         assertEquals(List.of(ConventionToken.HDDKEY1, ConventionToken.HDDKEY2), d.luksKeyOrder());
 
+        RunnerProfileConfig sampleProfile = new RunnerProfileConfig(
+                RunnerProfileConfig.DEFAULT_BACKEND_ID,
+                RunnerProfileConfig.DEFAULT_SCRIPT_DIR,
+                "/dev/disk/by-id/ata-Example_Primary_4TB_SSD",
+                "nasdrive",
+                "/mnt/nasdrive",
+                "/dev/disk/by-id/ata-Example_Backup_4TB_SSD",
+                "backupdrive",
+                "/mnt/backupdrive",
+                "nasuser"
+        );
         ScriptDescriptionReport report = ScriptHeaderParser.describeFilename(
                 "isadmin_hddkey1_hddsn1_hddsn2_hddkey2",
                 null,
-                RunnerProfileConfig.defaults()
+                sampleProfile
         );
         assertEquals(5, report.recognizedTokens().size());
         assertEquals(3, report.stdinLinesInOrder().size());

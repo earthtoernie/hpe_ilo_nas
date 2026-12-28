@@ -1,6 +1,6 @@
 # Server Accounts, LUKS Topology & Samba Setup (`nas.localdomain`)
 
-This document summarizes the host configuration on **`nas.localdomain`** (`192.168.1.20`) and links directly to the canonical server configuration files in **[internal/](../internal/)**.
+This document summarizes the host configuration on **`nas.localdomain`** (example LAN IP `192.168.1.20`) and links directly to the canonical server configuration files in **[internal/](../internal/)**.
 
 - **Full Server Rebuild & Account Reference**: **[internal/SERVER_SETUP.md](../internal/SERVER_SETUP.md)**
 - **Active Samba Configuration (`/etc/samba/smb.conf`)**: **[internal/samba/smb.conf](../internal/samba/smb.conf)**
