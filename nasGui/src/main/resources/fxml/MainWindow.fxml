@@ -123,7 +123,7 @@
                         <HBox alignment="CENTER_LEFT" spacing="6.0">
                             <Label styleClass="step-title" text="1 · ILO / REDFISH"/>
                             <Region HBox.hgrow="ALWAYS"/>
-                            <Label fx:id="step1Badge" styleClass="pill-neutral" text="CHECKING"/>
+                            <Label fx:id="step1Badge" minWidth="-Infinity" styleClass="pill-neutral" text="CHECKING"/>
                         </HBox>
                         <Label fx:id="step1StateLabel" styleClass="step-state" text="AWAITING STATUS"/>
                         <Label fx:id="step1DetailLabel" styleClass="step-detail" text="https://ilo.localdomain"/>
@@ -139,7 +139,7 @@
                         <HBox alignment="CENTER_LEFT" spacing="6.0">
                             <Label styleClass="step-title" text="2 · HARDWARE POWER"/>
                             <Region HBox.hgrow="ALWAYS"/>
-                            <Label fx:id="step2Badge" styleClass="pill-neutral" text="UNKNOWN"/>
+                            <Label fx:id="step2Badge" minWidth="-Infinity" styleClass="pill-neutral" text="UNKNOWN"/>
                         </HBox>
                         <Label fx:id="step2StateLabel" styleClass="step-state" text="POWER UNKNOWN"/>
                         <Label fx:id="step2DetailLabel" styleClass="step-detail" text="Refresh to inspect power"/>
@@ -155,7 +155,7 @@
                         <HBox alignment="CENTER_LEFT" spacing="6.0">
                             <Label styleClass="step-title" text="3 · INITIAL OS LUKS (ILO VSP)"/>
                             <Region HBox.hgrow="ALWAYS"/>
-                            <Label fx:id="step3Badge" styleClass="pill-neutral" text="LOCKED"/>
+                            <Label fx:id="step3Badge" minWidth="-Infinity" styleClass="pill-neutral" text="LOCKED"/>
                         </HBox>
                         <Label fx:id="step3StateLabel" styleClass="step-state" text="OS BOOT LOCKED"/>
                         <Label fx:id="step3DetailLabel" styleClass="step-detail" text="Waiting for server power"/>
@@ -171,7 +171,7 @@
                         <HBox alignment="CENTER_LEFT" spacing="6.0">
                             <Label styleClass="step-title" text="4 · NAS OS SSH (ADMIN)"/>
                             <Region HBox.hgrow="ALWAYS"/>
-                            <Label fx:id="step4Badge" styleClass="pill-neutral" text="OFFLINE"/>
+                            <Label fx:id="step4Badge" minWidth="-Infinity" styleClass="pill-neutral" text="OFFLINE"/>
                         </HBox>
                         <Label fx:id="step4StateLabel" styleClass="step-state" text="WAITING FOR UNLOCK"/>
                         <Label fx:id="step4DetailLabel" styleClass="step-detail" text="administrator@nas"/>
@@ -266,22 +266,22 @@
                         <HBox alignment="CENTER_LEFT" spacing="6.0">
                             <Label text="1. iLO / Redfish"/>
                             <Region HBox.hgrow="ALWAYS"/>
-                            <Label fx:id="summaryIloAuthBadge" styleClass="pill-neutral" text="Checking"/>
+                            <Label fx:id="summaryIloAuthBadge" minWidth="-Infinity" styleClass="pill-neutral" text="Checking"/>
                         </HBox>
                         <HBox alignment="CENTER_LEFT" spacing="6.0">
                             <Label text="2. iLO SSH / VSP"/>
                             <Region HBox.hgrow="ALWAYS"/>
-                            <Label fx:id="summarySshAuthBadge" styleClass="pill-neutral" text="Checking"/>
+                            <Label fx:id="summarySshAuthBadge" minWidth="-Infinity" styleClass="pill-neutral" text="Checking"/>
                         </HBox>
                         <HBox alignment="CENTER_LEFT" spacing="6.0">
                             <Label text="3. Initial Boot LUKS"/>
                             <Region HBox.hgrow="ALWAYS"/>
-                            <Label fx:id="summaryDmCryptBadge" styleClass="pill-neutral" text="Checking"/>
+                            <Label fx:id="summaryDmCryptBadge" minWidth="-Infinity" styleClass="pill-neutral" text="Checking"/>
                         </HBox>
                         <HBox alignment="CENTER_LEFT" spacing="6.0">
                             <Label text="4. NAS OS SSH"/>
                             <Region HBox.hgrow="ALWAYS"/>
-                            <Label fx:id="summaryNasSshBadge" styleClass="pill-neutral" text="Checking"/>
+                            <Label fx:id="summaryNasSshBadge" minWidth="-Infinity" styleClass="pill-neutral" text="Checking"/>
                         </HBox>
                         <Separator/>
                         <Label fx:id="summaryVaultCountLabel" styleClass="hint-label" text="0 of 10 items stored in Keyring"/>

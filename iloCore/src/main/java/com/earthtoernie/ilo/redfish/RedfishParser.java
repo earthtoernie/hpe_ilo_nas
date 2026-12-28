@@ -83,6 +83,13 @@ public final class RedfishParser {
                 if (pc.hasNonNull("PowerConsumedWatts")) {
                     consumedWatts = pc.get("PowerConsumedWatts").asDouble();
                 }
+                if ((consumedWatts == null || consumedWatts <= 0.0)
+                        && pc.path("PowerMetrics").hasNonNull("AverageConsumedWatts")) {
+                    double avg = pc.path("PowerMetrics").get("AverageConsumedWatts").asDouble();
+                    if (avg > 0.0) {
+                        consumedWatts = avg;
+                    }
+                }
                 if (pc.hasNonNull("PowerCapacityWatts")) {
                     capacityWatts = pc.get("PowerCapacityWatts").asDouble();
                 }
@@ -151,11 +158,20 @@ public final class RedfishParser {
                     continue;
                 }
                 String name = textOr(psu, "Name", "Power Supply");
-                String reading = psu.hasNonNull("LastPowerOutputWatts")
-                        ? String.format("%.0f W", psu.get("LastPowerOutputWatts").asDouble())
-                        : (psu.hasNonNull("PowerCapacityWatts")
-                        ? String.format("%.0f W cap", psu.get("PowerCapacityWatts").asDouble())
-                        : "Present");
+                double lastWatts = psu.hasNonNull("LastPowerOutputWatts")
+                        ? psu.get("LastPowerOutputWatts").asDouble()
+                        : -1.0;
+                double capWatts = psu.hasNonNull("PowerCapacityWatts")
+                        ? psu.get("PowerCapacityWatts").asDouble()
+                        : -1.0;
+                String reading;
+                if (lastWatts > 0.0) {
+                    reading = String.format("%.0f W", lastWatts);
+                } else if (capWatts > 0.0) {
+                    reading = String.format("%.0f W cap", capWatts);
+                } else {
+                    reading = "Present (No Wattmeter)";
+                }
                 String health = textOr(st, "Health", state.isEmpty() ? "OK" : state);
                 out.add(new SensorReading("Power", name, reading, health));
             }

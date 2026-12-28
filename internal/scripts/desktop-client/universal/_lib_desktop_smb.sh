@@ -118,7 +118,6 @@ desktop_mount_share() {
         mkdir -p "$link_root"
         ln -sfn "$mounted_dir" "$link_path"
         echo "Symlinked ${link_path} -> ${mounted_dir}"
-        ls -la "$mounted_dir" | head -n 12 || true
         desktop_finish 10 "UNLOCKED" "Mounted //${host}/${share} on this PC at ${link_path}"
     fi
 

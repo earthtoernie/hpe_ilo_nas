@@ -10,6 +10,23 @@
     -fx-font-size: 13px;
 }
 
+.text-input {
+    -fx-prompt-text-fill: #7c8ba1;
+}
+
+.text-field, .password-field {
+    -fx-background-color: #131924;
+    -fx-text-fill: #f1f5f9;
+    -fx-prompt-text-fill: #7c8ba1;
+    -fx-border-color: #2f3b52;
+    -fx-border-radius: 5;
+    -fx-background-radius: 5;
+}
+
+.text-field:focused, .password-field:focused {
+    -fx-border-color: #60a5fa;
+}
+
 .menu-bar {
     -fx-background-color: #11161f;
     -fx-border-color: transparent transparent #2a3345 transparent;
@@ -202,7 +219,7 @@
     -fx-font-weight: bold;
 }
 
-.pill-missing {
+.pill-missing, .pill-error {
     -fx-background-color: #3f1d24;
     -fx-text-fill: #fca5a5;
     -fx-background-radius: 12;

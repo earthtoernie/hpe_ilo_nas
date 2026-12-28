@@ -477,7 +477,7 @@ public class MainWindowController extends BaseController implements Initializabl
             setCardStyle(step1Card, warnHealth ? "pipeline-card-prompt" : "pipeline-card-ok");
             setPill(step1Badge, "HEALTH " + latestStatus.health().toUpperCase(), warnHealth ? "pill-warn" : "pill-saved");
             step1StateLabel.setText("ILO ONLINE");
-            String watts = latestStatus.powerConsumedWatts() != null
+            String watts = (latestStatus.powerConsumedWatts() != null && latestStatus.powerConsumedWatts() > 0.0)
                     ? String.format(" · %.0f W", latestStatus.powerConsumedWatts())
                     : "";
             step1DetailLabel.setText(latestStatus.iloVersion() + watts);
@@ -799,7 +799,7 @@ public class MainWindowController extends BaseController implements Initializabl
 
     private void applyTelemetryDetails(NasStatus status) {
         String timeStr = status.fetchedAt().atZone(ZoneId.systemDefault()).toLocalTime().format(TIME_FMT);
-        String watts = status.powerConsumedWatts() != null
+        String watts = (status.powerConsumedWatts() != null && status.powerConsumedWatts() > 0.0)
                 ? String.format(" · %.0f W", status.powerConsumedWatts())
                 : "";
         hardwareSummaryLabel.setText(status.model() + " · " + status.iloVersion() + watts + " · Updated " + timeStr);
@@ -810,7 +810,11 @@ public class MainWindowController extends BaseController implements Initializabl
         detailIloVersionLabel.setText(status.iloVersion());
         detailBiosLabel.setText(status.biosVersion());
         detailSerialLabel.setText(status.serialNumber());
-        detailHostNameLabel.setText(status.hostName().isBlank() ? "—" : status.hostName());
+        String configuredNasHost = currentCredentials.effectiveNasHost(currentConfig, "");
+        String hostDisplay = !status.hostName().isBlank()
+                ? status.hostName()
+                : (!configuredNasHost.isBlank() ? configuredNasHost + " (configured)" : "—");
+        detailHostNameLabel.setText(hostDisplay);
     }
 
     // --- Step 2 Action: Power On & Watch VSP Until Unlock Prompt ---
@@ -1252,9 +1256,10 @@ public class MainWindowController extends BaseController implements Initializabl
         nasTerminalTextArea.clear();
     }
 
+    private static final int MAX_CONSOLE_CHARS = 240_000;
+
     private void appendNasTerminalRaw(String text) {
-        nasTerminalTextArea.appendText(text);
-        nasTerminalTextArea.positionCaret(nasTerminalTextArea.getLength());
+        appendBounded(nasTerminalTextArea, text);
     }
 
     // --- Power & Contra-Actions (Shutdown System / Force Restart / Force Off) ---
@@ -1827,13 +1832,27 @@ public class MainWindowController extends BaseController implements Initializabl
     }
 
     private void appendLog(String message) {
-        String line = "[" + LocalTime.now().format(TIME_FMT) + "] " + message + "\n";
+        String current = consoleTextArea.getText();
+        String prefix = (current != null && !current.isEmpty() && !current.endsWith("\n")) ? "\n" : "";
+        String line = prefix + "[" + LocalTime.now().format(TIME_FMT) + "] " + message + "\n";
         appendConsoleRaw(line);
     }
 
     private void appendConsoleRaw(String text) {
-        consoleTextArea.appendText(text);
-        consoleTextArea.positionCaret(consoleTextArea.getLength());
+        appendBounded(consoleTextArea, text);
+    }
+
+    private static void appendBounded(TextArea area, String text) {
+        if (text == null || text.isEmpty()) {
+            return;
+        }
+        int overflow = (area.getLength() + text.length()) - MAX_CONSOLE_CHARS;
+        if (overflow > 0) {
+            int trimTo = Math.min(area.getLength(), overflow + 16_384);
+            area.deleteText(0, trimTo);
+        }
+        area.appendText(text);
+        area.positionCaret(area.getLength());
     }
 
     private void showError(String title, String message) {

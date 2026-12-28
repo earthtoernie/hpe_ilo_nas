@@ -265,6 +265,7 @@ public class ScriptRunnerWindow {
         titleLabel.setStyle("-fx-font-size: 16px; -fx-font-weight: bold; -fx-text-fill: #f8fafc;");
 
         targetHostLabel = new Label();
+        targetHostLabel.setMinWidth(Region.USE_PREF_SIZE);
         targetHostLabel.getStyleClass().add("pill-active");
 
         Region topSpacer = new Region();
@@ -300,6 +301,7 @@ public class ScriptRunnerWindow {
         HBox statusCardsRow = new HBox(10.0);
 
         dataDriveBadge = new Label("CHECKING");
+        dataDriveBadge.setMinWidth(Region.USE_PREF_SIZE);
         dataDriveBadge.getStyleClass().add("pill-neutral");
         dataDriveDetailLabel = new Label("/dev/mapper/nasdrive → /mnt/nasdrive");
         dataDriveDetailLabel.getStyleClass().add("hint-label");
@@ -307,6 +309,7 @@ public class ScriptRunnerWindow {
         HBox.setHgrow(dataCard, Priority.ALWAYS);
 
         backupDriveBadge = new Label("CHECKING");
+        backupDriveBadge.setMinWidth(Region.USE_PREF_SIZE);
         backupDriveBadge.getStyleClass().add("pill-neutral");
         backupDriveDetailLabel = new Label("/dev/mapper/backupdrive → /mnt/backupdrive");
         backupDriveDetailLabel.getStyleClass().add("hint-label");
@@ -314,6 +317,7 @@ public class ScriptRunnerWindow {
         HBox.setHgrow(backupCard, Priority.ALWAYS);
 
         desktopMountBadge = new Label("CHECKING");
+        desktopMountBadge.setMinWidth(Region.USE_PREF_SIZE);
         desktopMountBadge.getStyleClass().add("pill-neutral");
         desktopMountDetailLabel = new Label("~/nas");
         desktopMountDetailLabel.getStyleClass().add("hint-label");
@@ -382,6 +386,7 @@ public class ScriptRunnerWindow {
         runningSpinner.setManaged(false);
 
         executionBadgeLabel = new Label("IDLE");
+        executionBadgeLabel.setMinWidth(Region.USE_PREF_SIZE);
         executionBadgeLabel.getStyleClass().add("pill-neutral");
 
         executionSummaryLabel = new Label("Double-click a Remote NAS or Local Desktop script on the left.");
@@ -1008,28 +1013,28 @@ public class ScriptRunnerWindow {
 
             String badgeLabel = item.localExecution() ? "THIS PC · " + item.category().getCode() : item.category().getCode();
             Label catPill = new Label(badgeLabel);
+            catPill.setMinWidth(Region.USE_PREF_SIZE);
             catPill.getStyleClass().add(categoryStyle(item.category()));
 
             Label nameLbl = new Label(item.name());
             nameLbl.getStyleClass().add("script-card-title");
+            nameLbl.setWrapText(true);
 
-            Region sp = new Region();
-            HBox.setHgrow(sp, Priority.ALWAYS);
-
-            Label fileLbl = new Label(item.fileName());
-            fileLbl.getStyleClass().add("front-tip-code");
-
-            HBox row1 = new HBox(8.0, catPill, nameLbl, sp, fileLbl);
+            HBox row1 = new HBox(8.0, catPill, nameLbl);
             row1.setAlignment(Pos.CENTER_LEFT);
 
             Label descLbl = new Label(item.description());
             descLbl.getStyleClass().add("hint-label");
             descLbl.setWrapText(true);
 
+            Label fileLbl = new Label(item.fileName());
+            fileLbl.getStyleClass().add("front-tip-code");
+            fileLbl.setWrapText(true);
+
             Label metaLbl = new Label("tokens: " + item.tokenSummaryBadge());
             metaLbl.getStyleClass().add("script-card-meta");
 
-            VBox box = new VBox(3.0, row1, descLbl, metaLbl);
+            VBox box = new VBox(3.0, row1, descLbl, fileLbl, metaLbl);
             box.getStyleClass().add("script-card");
             setGraphic(box);
             setText(null);

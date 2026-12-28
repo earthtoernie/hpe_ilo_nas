@@ -110,4 +110,47 @@ class RedfishParserTest {
                 """;
         assertEquals("Invalid user name or password.", RedfishParser.parseErrorMessage(err));
     }
+
+    @Test
+    void handlesExternalBrickZeroWattsAndPowerMetricsFallback() throws Exception {
+        RedfishParser.ServiceRootInfo root = new RedfishParser.ServiceRootInfo(
+                "ProLiant MicroServer Gen10 Plus", "HPE iLO 5", "HPE iLO 5 v3.23", "1.20.0", "ilo.localdomain");
+
+        String sysJson = """
+                {
+                  "PowerState": "On",
+                  "Model": "ProLiant MicroServer Gen10 Plus",
+                  "Status": {"HealthRollup": "OK"},
+                  "Oem": {"Hpe": {"PostState": "FinishedPost"}}
+                }
+                """;
+
+        String zeroPowerJson = """
+                {
+                  "PowerControl": [{"PowerConsumedWatts": 0}],
+                  "PowerSupplies": [
+                    {"Name": "HpeServerPowerSupply", "LastPowerOutputWatts": 0, "Status": {"State": "Enabled", "Health": "OK"}}
+                  ]
+                }
+                """;
+
+        NasStatus zeroStatus = RedfishParser.parseStatus(root, sysJson, null, zeroPowerJson, Instant.now());
+        assertEquals(0.0, zeroStatus.powerConsumedWatts());
+        assertEquals("Present (No Wattmeter)", zeroStatus.sensors().get(0).reading());
+
+        String metricsFallbackJson = """
+                {
+                  "PowerControl": [
+                    {"PowerConsumedWatts": 0, "PowerMetrics": {"AverageConsumedWatts": 34}}
+                  ],
+                  "PowerSupplies": [
+                    {"Name": "HpeServerPowerSupply", "LastPowerOutputWatts": 0, "PowerCapacityWatts": 180, "Status": {"State": "Enabled", "Health": "OK"}}
+                  ]
+                }
+                """;
+
+        NasStatus fallbackStatus = RedfishParser.parseStatus(root, sysJson, null, metricsFallbackJson, Instant.now());
+        assertEquals(34.0, fallbackStatus.powerConsumedWatts());
+        assertEquals("180 W cap", fallbackStatus.sensors().get(0).reading());
+    }
 }
