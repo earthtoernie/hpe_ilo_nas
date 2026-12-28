@@ -1,6 +1,10 @@
 # HPE iLO NAS Manager (JavaFX)
 
-A multi-module **Java 25 + JavaFX 25** desktop manager for an HPE ProLiant NAS (built and verified on **HPE ProLiant MicroServer Gen10 Plus / HPE iLO 5 v3.23 / Redfish v1.20.0** on Ubuntu).
+A multi-module **Java 25 + JavaFX 25** desktop manager for an HPE ProLiant NAS (built and verified on **HPE ProLiant MicroServer Gen10 Plus / HPE iLO 5 v3.23 / Redfish v1.20.0** on Ubuntu) — unlock and run a full-disk-encrypted Linux + Samba (`SMB 3.1.1`) NAS without any commercial NAS appliance.
+
+> **Blog / Visual Feature Showcase:** Read **[docs/BLOG_POST.md](docs/BLOG_POST.md)** for a full end-to-end walkthrough with 20 live screenshots (cold power-off → Redfish Power On → BIOS POST over iLO `vsp` → pre-boot OS LUKS unlock → 4 TB data drive unlock → rootless desktop SMB 3.1.1 mount).
+
+![HPE iLO NAS Manager — Pre-Boot OS LUKS Prompt Over iLO 5 VSP](docs/screenshots/17-preboot-luks-prompt-yellow.png)
 
 It replaces the original `expect` bash scripts (preserved in [`archive/`](archive/)) with a four-stage desktop workflow:
 
@@ -52,6 +56,7 @@ curl -sk -u Administrator -X POST https://ilo.localdomain/redfish/v1/Systems/1/A
 
 ## Documentation & Guides
 
+- **[docs/BLOG_POST.md](docs/BLOG_POST.md)** — **Blog Showcase & Full Visual Feature Walkthrough** (20 live screenshots covering Redfish, pre-boot iLO VSP LUKS unlock, Keyring FFM vault, Script Runner, and rootless Ubuntu SMB 3.1.1 mounts).
 - **[USER_MANUAL.md](USER_MANUAL.md)** — **Start here:** One-time NAS GRUB & iLO setup steps, verification commands, credential configuration, daily 4-step pipeline usage, verification checklist, and troubleshooting.
 - **[docs/README.md](docs/README.md)** — **Documentation folder index**:
   - **[docs/SCRIPT_CONVENTIONS.md](docs/SCRIPT_CONVENTIONS.md)** — Filename capability token convention (`isadmin_hddkey1_hddsn1_hddsn2_hddkey2`), interactive `Describe` decoder, `drives.env` variables, and confirmation exit codes (`10`–`14`, `20`–`25`).
@@ -74,7 +79,7 @@ hpe_ilo_nas/
 ├── scriptRunner/            # Pluggable host Script Runner SPI + filename-token parser/Describe engine
 ├── nasGui/                  # JavaFX 25 UI module (MainWindow, SecretsWindow, ScriptRunnerWindow, Conventions/Describe UI, Toasts)
 ├── application/             # Runnable application launcher (MainNasGui)
-├── docs/                    # Maintained technical & convention documentation folder
+├── docs/                    # Maintained technical & convention documentation, BLOG_POST.md & screenshots/
 ├── internal/                # Server setup docs (UIDs, Samba smb.conf), remote NAS & desktop client scripts
 ├── archive/                 # Original iLO expect/bash scripts
 └── USER_MANUAL.md           # Operator manual, one-time server setup, verification checklist & troubleshooting

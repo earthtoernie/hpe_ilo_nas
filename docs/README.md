@@ -4,6 +4,7 @@ All technical, architectural, convention, server setup, and desktop client guide
 
 ## Guides in `docs/`
 
+0. **[BLOG_POST.md](BLOG_POST.md)** — **Blog Post & Full Visual Feature Showcase** *(20 live screenshots in [`screenshots/`](screenshots/))* — End-to-end walkthrough of unlocking and operating an encrypted DIY Ubuntu + Samba (`SMB 3.1.1`) NAS on an HPE ProLiant server with iLO 5 (no commercial NAS required).
 1. **[SCRIPT_CONVENTIONS.md](SCRIPT_CONVENTIONS.md)** — **Filename Token Convention & Describe Guide**:
    - How script filenames encode capabilities directly (e.g. `20_isadmin_hddkey1_hddsn1_hddsn2_hddkey2__unlock-all-drives.sh`)
    - Complete token reference (`isadmin`, `hddkey1`, `hddkey2`, `hddsn1`, `hddsn2`, `smbuser`, `confirm`, `local`)
